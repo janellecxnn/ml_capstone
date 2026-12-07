@@ -1,0 +1,85 @@
+{
+  "test_rows": 126621,
+  "test_frauds": 809,
+  "models": {
+    "Logistic regression": {
+      "pr_auc": 0.3809,
+      "roc_auc": 0.9841,
+      "recall_at_p80": 0.0
+    },
+    "Random forest": {
+      "pr_auc": 0.9615,
+      "roc_auc": 0.9995,
+      "recall_at_p80": 0.9431
+    },
+    "LightGBM": {
+      "pr_auc": 0.9706,
+      "roc_auc": 0.9997,
+      "recall_at_p80": 0.9444
+    },
+    "Isolation forest": {
+      "pr_auc": 0.3254,
+      "roc_auc": 0.9507,
+      "recall_at_p80": 0.0012
+    }
+  },
+  "lightgbm_operating_point": {
+    "review_threshold": 0.047,
+    "block_threshold": 0.7781,
+    "confusion_matrix_at_review": {
+      "tn": 124923,
+      "fp": 889,
+      "fn": 8,
+      "tp": 801
+    },
+    "precision_flagged": 0.474,
+    "recall_flagged": 0.9901,
+    "flag_rate_pct": 1.335,
+    "block_precision": 0.9084,
+    "by_decision": {
+      "approve": {
+        "count": 124931,
+        "fraud": 8
+      },
+      "review": {
+        "count": 882,
+        "fraud": 67
+      },
+      "block": {
+        "count": 808,
+        "fraud": 734
+      }
+    },
+    "cost_no_model": 435735.33,
+    "cost_with_model": 5625.88,
+    "cost_saved_pct": 98.7
+  },
+  "shap_mean_abs": {
+    "amount": 0.9398,
+    "txn_count_30d": 0.4312,
+    "mean_amount_24h": 0.4175,
+    "hour": 0.3689,
+    "cat_shopping_pos": 0.3416,
+    "cat_shopping_net": 0.2744,
+    "day_of_week": 0.2102,
+    "cat_entertainment": 0.202,
+    "amount_vs_avg": 0.1947,
+    "distance_km": 0.1553,
+    "cat_home": 0.1428,
+    "txn_count_24h": 0.1202,
+    "cat_gas_transport": 0.1151,
+    "cat_misc_net": 0.1121,
+    "mean_amount_1h": 0.1049,
+    "cat_food_dining": 0.0914,
+    "cat_grocery_pos": 0.0528,
+    "cat_misc_pos": 0.0445,
+    "cat_personal_care": 0.0379,
+    "cat_travel": 0.0299,
+    "cat_kids_pets": 0.0297,
+    "cat_health_fitness": 0.027,
+    "txn_count_1h": 0.0261,
+    "cat_grocery_net": 0.0181,
+    "is_new_merchant": 0.0116,
+    "is_weekend": 0.0044
+  }
+}

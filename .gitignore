@@ -225,4 +225,6 @@ __marimo__/
 # project
 ml/data/
 *.joblib
+# ...except the deployed model, which the API needs (about 1 MB)
+!ml/models/lgbm-v1.joblib
 .DS_Store

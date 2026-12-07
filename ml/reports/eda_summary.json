@@ -1,0 +1,65 @@
+{
+  "rows": 1048575,
+  "customers": 965,
+  "merchants": 693,
+  "frauds": 6006,
+  "fraud_rate_pct": 0.573,
+  "date_range": [
+    "2019-01-01 00:00:18",
+    "2020-03-10 16:08:50"
+  ],
+  "median_amount_legit": 47.22,
+  "median_amount_fraud": 391.16,
+  "fraud_rate_by_hour_pct": {
+    "0": 1.52,
+    "1": 1.545,
+    "2": 1.465,
+    "3": 1.409,
+    "4": 0.118,
+    "5": 0.141,
+    "6": 0.085,
+    "7": 0.126,
+    "8": 0.134,
+    "9": 0.115,
+    "10": 0.091,
+    "11": 0.085,
+    "12": 0.106,
+    "13": 0.123,
+    "14": 0.143,
+    "15": 0.121,
+    "16": 0.124,
+    "17": 0.119,
+    "18": 0.105,
+    "19": 0.109,
+    "20": 0.095,
+    "21": 0.112,
+    "22": 2.822,
+    "23": 2.793
+  },
+  "fraud_rate_by_category_pct": {
+    "health_fitness": 0.15,
+    "home": 0.154,
+    "food_dining": 0.163,
+    "kids_pets": 0.212,
+    "personal_care": 0.234,
+    "entertainment": 0.243,
+    "grocery_net": 0.3,
+    "misc_pos": 0.301,
+    "travel": 0.305,
+    "gas_transport": 0.468,
+    "shopping_pos": 0.702,
+    "grocery_pos": 1.397,
+    "misc_net": 1.453,
+    "shopping_net": 1.743
+  },
+  "split_rows": {
+    "train": 778420,
+    "val": 143534,
+    "test": 126621
+  },
+  "split_frauds": {
+    "train": 4599,
+    "val": 598,
+    "test": 809
+  }
+}
