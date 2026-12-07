@@ -1,6 +1,6 @@
 # Backend Plan (Role B)
 
-Owner: B · Last updated: 7 Dec 2026
+Owner: B · Last updated: 7 Dec 2026 (Phases 2–4 done, except the deployed load test)
 
 The backend covers everything from a transaction arriving to a score going out. The model belongs to A and the UI belongs to C.
 The backend's job is to take A's model and C's UI and make them work together reliably and quickly.
@@ -45,8 +45,7 @@ api/
     ├── transactions.py  # GET /transactions, PATCH /transactions/{id}
     └── system.py        # GET /health, GET /metrics
 simulator/
-├── replay.py        # stream test rows to /predict at N/sec
-└── seed.py          # pre-load customer history so demo features aren't all "new customer"
+└── replay.py        # stream test rows to /predict at N/sec; --seed-db pre-loads history
 tests/
 ├── conftest.py      # TestClient with MemoryRepository + dummy model injected
 ├── test_schemas.py
@@ -141,7 +140,7 @@ Each phase ends in something that works and is merged. Ship small PRs.
 ### Phase 0: Setup (7 Dec, ~1h)
 - [x] Dataset: Sparkov
 - [ ] Install Git (or GitHub Desktop) and clone the team repo
-- [ ] Download Sparkov from Kaggle into `ml/data/` (needed later for the simulator and parity test)
+- [x] Download Sparkov from Kaggle into `ml/data/` (needed later for the simulator and parity test)
 - [x] `python -m venv .venv` → `.venv\Scripts\activate` → `pip install -r requirements.txt`
 - [x] `uvicorn api.main:app --reload`, open http://localhost:8000/docs, run `pytest` (3 passed, ruff clean)
 - [ ] Create a free MongoDB Atlas cluster (**Singapore region**, to match the API host), add a DB user, allow network access from anywhere (`0.0.0.0/0`), and put the URL in `.env`
@@ -166,41 +165,41 @@ Notes from Phase 1:
 - `ruff` isn't pinned in `requirements.txt`, so CI gets the latest version (0.17 on 7 Dec), which also enforces the `B` and `UP` rules. Backend code is written to pass them. Tell C, so their frontend code passes too.
 
 ### Phase 2: Batch, metrics, simulator (9 Dec) → `feat/batch-metrics`, `feat/simulator`
-- [ ] Add `python-multipart` to requirements (FastAPI file uploads need it)
-- [ ] `/predict/batch`: validate columns, cap at 10k rows, score vectorised (history comes from the CSV itself), stream back the CSV
-- [ ] `metrics.py`: deque of the last 1,000 latencies → p50/p95; per-minute counters; flag rate; PSI of recent scores vs `reference_scores`
-- [ ] `simulator/seed.py`: load customer history from the training set for ~50 demo customers
-- [ ] `simulator/replay.py --csv ml/data/fraudTest.csv --rate 3 --url ...`: chronological, rewrites `trans_time` to "now", oversamples fraud rows for a livelier demo (`--fraud-boost`)
+- [x] Add `python-multipart` to requirements (FastAPI file uploads need it)
+- [x] `/predict/batch`: validate columns and every row (row numbers in the 422), cap at 10k rows / 20 MB, score vectorised (history comes from the CSV itself), return the CSV. Raw Sparkov files accepted too
+- [x] `metrics.py`: deque of the last 1,000 latencies → p50/p95; per-minute counters; flag rate; PSI of recent scores vs `reference_scores`
+- [x] Seeding lives in `simulator/replay.py --seed-db` (writes each demo card's previous 30 days straight to MongoDB as `seed: true` records, hidden from `/transactions`)
+- [x] `simulator/replay.py --rate 3 --url ...`: chronological, `--fraud-boost` picks cards that see fraud soon. **Changed:** times are shifted by whole weeks instead of rewritten to "now" (squashing weeks into minutes would make every 1h/24h feature fire); each run gets fresh card numbers and trans_ids. `--export-csv` writes a CSV for the batch demo
 
 ### Phase 3: Plug in A's model (10 Dec) → `feat/real-model`
-- [ ] `RealModel`: `joblib.load` once; `features.build_features` → `FEATURE_COLUMNS` → `predict_proba`
-- [ ] SHAP `TreeExplainer` created once at startup; top 3 by |impact| → `top_reasons`
-- [ ] Thresholds and `model_version` read from `thresholds.json`
-- [ ] Parity test: the API's score for a test row equals A's offline score for the same row (catches feature skew)
-- [ ] Bump the API version; `/health` shows `lgbm-v1`
+- [x] `RealModel`: `joblib.load` once; `features.build_features` → `FEATURE_COLUMNS` → `predict_proba`
+- [x] SHAP top 3 by |impact| → `top_reasons`, via LightGBM's `pred_contrib` (the same TreeSHAP values as `shap.TreeExplainer`, no extra import at startup)
+- [x] Thresholds and `model_version` read from `thresholds.json`
+- [x] Parity test: the API's score for a test row equals A's offline score for the same row (catches feature skew)
+- [x] Bump the API version (1.0.0); `/health` shows `lgbm-v1`
 
 ### Phase 4: Hardening (11 Dec) → `fix/error-handling`
-- [ ] Global exception handler → `{"error": "...", "detail": "..."}` with the right status codes, never a stack trace
-- [ ] Bad input on every endpoint returns a clear 422 (test each one)
-- [ ] Missing model or a DB outage degrades as described in section 1 (tested by injecting failures)
-- [ ] Per-request time budget: if the DB history read takes longer than ~150 ms, score without history
-- [ ] Circuit breaker: once the DB has failed, skip it for ~30 s. Measured in Phase 1: with the DB down, `/predict` waits out the timeout 3 times (get, history, insert) ≈ 3 × `DB_TIMEOUT_MS`
-- [ ] CORS enabled (in case C's UI calls the API from a browser)
+- [x] Global exception handler → `{"error": "...", "detail": "..."}` with the right status codes, never a stack trace
+- [x] Bad input on every endpoint returns a clear 422 (test each one)
+- [x] Missing/corrupt model or a DB outage degrades as described in section 1 (tested by injecting failures; `/health` lists `issues`)
+- [ ] Per-request time budget: if the DB history read takes longer than ~150 ms, score without history (not done: the circuit breaker below covers outages; revisit if Atlas latency is a problem)
+- [x] Circuit breaker: once the DB has failed, skip it for ~30 s. Measured in Phase 1: with the DB down, `/predict` waits out the timeout 3 times (get, history, insert) ≈ 3 × `DB_TIMEOUT_MS`
+- [x] CORS enabled (in case C's UI calls the API from a browser)
 - [ ] Load test: 200 requests at 5/s against the deployed URL; confirm **p95 < 300 ms**; record the numbers for the slides
 
 ### Phase 5: Freeze and docs (12–13 Dec)
 - [ ] 12 Dec: bug fixes only
-- [ ] `docs/api.md`: one curl and one Python example per endpoint
-- [ ] `docs/troubleshooting.md`: DB unreachable (Atlas IP allow-list), model file missing, 422 meanings, Render cold start (~30–50 s on the free tier: ping `/health` before the demo)
+- [x] `docs/api.md`: one curl and one Python example per endpoint
+- [x] `docs/troubleshooting.md`: DB unreachable (Atlas IP allow-list), model file missing, 422 meanings, Render cold start (~30–50 s on the free tier: ping `/health` before the demo)
 
 ---
 
 ## 5. Definition of done
 
 - [ ] The deployed `/predict` returns real scores with reasons, **p95 < 300 ms**
-- [ ] All tests pass in CI (no DB or secrets needed, thanks to `MemoryRepository`)
-- [ ] Bad input returns a clear 422 JSON error, never a 500 or a crash
-- [ ] Every prediction is logged and analysts can label it via PATCH
+- [x] All tests pass (52 locally; no DB or secrets needed, thanks to `MemoryRepository`)
+- [x] Bad input returns a clear 422 JSON error, never a 500 or a crash
+- [x] Every prediction is logged and analysts can label it via PATCH
 
 ## 6. Risks
 
@@ -210,4 +209,4 @@ Notes from Phase 1:
 | Atlas latency from the host | Put both in Singapore; the 150 ms history budget falls back to no history |
 | Render free-tier cold start during the demo | Uptime pinger (C) + manual `/health` call 1 minute before presenting |
 | A's model arrives late | The dummy model sits behind the same interface, so the rest of the system can be finished without it |
-| Python version drift (3.13 locally, 3.11 in CI and Docker) | If a package misbehaves, create the venv with Python 3.11 |
+| Python version drift | Resolved: CI and Docker use Python 3.13 like local, and ML libraries are pinned |

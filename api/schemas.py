@@ -97,3 +97,4 @@ class Health(BaseModel):
     model: Literal["real", "dummy"]
     db: Literal["ok", "down", "memory"]
     uptime_s: int
+    issues: list[str] = []
