@@ -1,25 +1,18 @@
-import os
-from datetime import datetime
-
-import requests
+"""Fraud detection dashboard.  Run:  streamlit run frontend/app.py   (API_URL defaults to localhost:8000)"""
 import streamlit as st
 
-API_URL = os.getenv("API_URL", "http://localhost:8000")
-st.set_page_config(page_title="Fraud Detection", layout="wide")
-st.title("Fraud Detection Dashboard")
+st.set_page_config(page_title="Fraud Detection", page_icon="🛡️", layout="wide")
 
-with st.form("score"):
-    amount = st.number_input("Amount ($)", min_value=0.01, value=120.0)
-    category = st.selectbox("Category", ["shopping_net", "grocery_pos", "gas_transport", "misc_net"])
-    submitted = st.form_submit_button("Score transaction")
-
-if submitted:
-    tx = {"trans_id": "ui-1", "cc_num": "4532000000001234", "trans_time": datetime.now().isoformat(),
-          "amount": amount, "merchant": "demo", "category": category,
-          "cust_lat": 1.35, "cust_long": 103.82, "merch_lat": 1.29, "merch_long": 103.85}
-    try:
-        res = requests.post(f"{API_URL}/predict", json=tx, timeout=5).json()
-        st.metric("Fraud score", res["score"])
-        st.write(f"Decision: **{res['decision']}**")
-    except requests.RequestException as e:
-        st.error(f"API not reachable: {e}")
+pages = st.navigation({
+    "": [st.Page("views/home.py", title="Overview", icon="🛡️", default=True)],
+    "Operate": [
+        st.Page("views/score.py", title="Score a transaction", icon="🔍"),
+        st.Page("views/live_feed.py", title="Live feed", icon="📡"),
+        st.Page("views/review_queue.py", title="Review queue", icon="🗂️"),
+    ],
+    "Analyse": [
+        st.Page("views/monitoring.py", title="Monitoring", icon="📈"),
+        st.Page("views/batch.py", title="Batch scoring", icon="📄"),
+    ],
+})
+pages.run()

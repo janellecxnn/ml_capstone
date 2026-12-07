@@ -1,5 +1,9 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -8,6 +12,27 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          cache: pip
       - run: pip install -r requirements.txt
-      - run: ruff check .
-      - run: pytest -q
+      - name: Lint
+        run: ruff check .
+      - name: Tests
+        run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the API image
+        run: docker build -t fraud-api .
+      - name: Smoke test the container
+        run: |
+          docker run -d --name api -p 8000:8000 fraud-api
+          for i in $(seq 1 30); do curl -fs localhost:8000/health && break; sleep 2; done
+          curl -fs localhost:8000/health | tee health.json
+          grep -q '"model":"real"' health.json
+          curl -fs -X POST localhost:8000/predict -H 'Content-Type: application/json' -d '{"trans_id":"ci-1","cc_num":"4532000000001234","trans_time":"2026-12-09T02:14:00","amount":842.5,"merchant":"m","category":"shopping_net","cust_lat":1.35,"cust_long":103.82,"merch_lat":1.29,"merch_long":103.85}'
+      - name: Build the dashboard image
+        run: docker build -f frontend/Dockerfile -t fraud-ui .
+      - if: failure()
+        run: docker logs api || true

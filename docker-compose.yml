@@ -1,0 +1,23 @@
+# Run the whole app locally with one command:   docker compose up --build
+#   API:        http://localhost:8000/docs
+#   Dashboard:  http://localhost:8501
+# Uses DATABASE_URL from .env if you have one; without it the API keeps data in memory.
+services:
+  api:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-}
+    restart: unless-stopped
+
+  ui:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports: ["8501:8501"]
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped

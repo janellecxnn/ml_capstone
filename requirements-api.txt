@@ -1,0 +1,12 @@
+# Only what the API container needs (the full dev set is in requirements.txt).
+fastapi==0.115.*
+uvicorn[standard]>=0.52,<1
+pydantic==2.*
+python-multipart
+pymongo
+python-dotenv
+pandas==3.*
+numpy==2.*
+scikit-learn==1.9.*
+lightgbm==4.7.*
+joblib
