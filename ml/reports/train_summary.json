@@ -1,0 +1,54 @@
+{
+  "split": {
+    "train": {
+      "from": "2019-01-01 00:00:18",
+      "to": "2019-11-30 23:59:40",
+      "rows": 778420,
+      "frauds": 4599
+    },
+    "val": {
+      "from": "2019-12-01 00:00:07",
+      "to": "2019-12-31 23:59:59",
+      "rows": 143534,
+      "frauds": 598
+    },
+    "test": {
+      "from": "2020-01-01 00:00:22",
+      "to": "2020-03-10 16:08:50",
+      "rows": 126621,
+      "frauds": 809
+    }
+  },
+  "lightgbm": {
+    "trees": 289,
+    "scale_pos_weight": 12.97
+  },
+  "thresholds": {
+    "review": 0.047,
+    "block": 0.7781,
+    "review_cost_on_val": 6780.61
+  },
+  "val_metrics": {
+    "Logistic regression": {
+      "pr_auc": 0.3069,
+      "roc_auc": 0.9776,
+      "recall_at_p80": 0.0
+    },
+    "Random forest": {
+      "pr_auc": 0.9412,
+      "roc_auc": 0.9964,
+      "recall_at_p80": 0.9298
+    },
+    "Isolation forest": {
+      "pr_auc": 0.1404,
+      "roc_auc": 0.8904,
+      "recall_at_p80": 0.0017
+    },
+    "LightGBM": {
+      "pr_auc": 0.9432,
+      "roc_auc": 0.9988,
+      "recall_at_p80": 0.9214
+    }
+  },
+  "train_seconds": 250
+}

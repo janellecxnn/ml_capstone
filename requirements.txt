@@ -1,16 +1,24 @@
+# API
 fastapi==0.115.*
 uvicorn[standard]==0.32.*
 pydantic==2.*
-pandas
-numpy
-scikit-learn
-lightgbm
-shap
-joblib
+python-multipart
 pymongo
 python-dotenv
-requests
+# ML (pinned: the saved model must be loaded with the versions it was trained with)
+pandas==3.*
+numpy==2.*
+scikit-learn==1.9.*
+lightgbm==4.7.*
+joblib
+# training / notebooks only
+shap
+matplotlib
+# dashboard and simulator
 streamlit
+plotly
+requests
+# dev
 pytest
 httpx
 ruff
