@@ -7,6 +7,7 @@ history for the next prediction. Two implementations share one interface:
 """
 import logging
 import threading
+import time
 from datetime import UTC, datetime
 
 log = logging.getLogger(__name__)
@@ -33,6 +34,10 @@ class Repository:
     def insert(self, record: dict) -> None:
         raise NotImplementedError
 
+    def insert_many(self, records: list[dict]) -> int:
+        """Bulk insert (used by the simulator to pre-load history). Skips duplicate trans_ids."""
+        raise NotImplementedError
+
     def get(self, trans_id: str) -> dict | None:
         raise NotImplementedError
 
@@ -42,7 +47,7 @@ class Repository:
 
     def list(self, limit: int = 50, decisions: list[str] | None = None, unlabeled: bool = False,
              since: datetime | None = None, cc_num: str | None = None) -> list[dict]:
-        """Most recently scored first."""
+        """Most recently scored first. History pre-loaded by the simulator (seed=True) is left out."""
         raise NotImplementedError
 
     def set_label(self, trans_id: str, label: str) -> dict | None:
@@ -66,6 +71,16 @@ class MemoryRepository(Repository):
                 raise DuplicateTransaction(record["trans_id"])
             self._rows.append(dict(record))
 
+    def insert_many(self, records):
+        added = 0
+        for r in records:
+            try:
+                self.insert(r)
+                added += 1
+            except DuplicateTransaction:
+                pass
+        return added
+
     def get(self, trans_id: str) -> dict | None:
         with self._lock:
             return next((dict(r) for r in self._rows if r["trans_id"] == trans_id), None)
@@ -78,7 +93,7 @@ class MemoryRepository(Repository):
 
     def list(self, limit=50, decisions=None, unlabeled=False, since=None, cc_num=None):
         with self._lock:
-            rows = [dict(r) for r in self._rows]
+            rows = [dict(r) for r in self._rows if not r.get("seed")]
         if decisions:
             rows = [r for r in rows if r["decision"] in decisions]
         if unlabeled:
@@ -101,12 +116,14 @@ class MemoryRepository(Repository):
 
 class MongoRepository(Repository):
     kind = "mongo"
+    COOLDOWN_S = 30  # after a failure, don't try the DB again for this long (circuit breaker)
 
     def __init__(self, url: str, db_name: str = "fraud", timeout_ms: int = 2000):
         self._url, self._db_name, self._timeout_ms = url, db_name, timeout_ms
         self._client = None
         self._col = None
         self._indexed = False
+        self._down_until = 0.0
 
     def _collection(self):
         """Connect on first use, not at startup. MongoClient() itself can fail (e.g. a DNS lookup
@@ -124,6 +141,10 @@ class MongoRepository(Repository):
         """Run fn(collection), turning pymongo's errors into our two exception types."""
         from pymongo.errors import DuplicateKeyError, PyMongoError
 
+        # Circuit breaker: while the DB is known to be down, fail fast instead of waiting out
+        # the timeout on every request (that would add seconds to each /predict).
+        if time.monotonic() < self._down_until:
+            raise RepositoryUnavailable("database marked down (circuit breaker open)")
         try:
             col = self._collection()
             if not self._indexed:
@@ -132,7 +153,8 @@ class MongoRepository(Repository):
         except DuplicateKeyError as e:
             raise DuplicateTransaction(str(e)) from e
         except PyMongoError as e:
-            log.warning("MongoDB error: %s", e)
+            log.warning("MongoDB error (skipping the DB for %ss): %s", self.COOLDOWN_S, e)
+            self._down_until = time.monotonic() + self.COOLDOWN_S
             raise RepositoryUnavailable(str(e)) from e
 
     def _create_indexes(self, col) -> None:
@@ -156,6 +178,17 @@ class MongoRepository(Repository):
     def insert(self, record):
         self._run(lambda col: col.insert_one(dict(record)))  # copy: insert_one adds _id to its argument
 
+    def insert_many(self, records):
+        from pymongo.errors import BulkWriteError
+
+        def go(col):
+            try:
+                return len(col.insert_many([dict(r) for r in records], ordered=False).inserted_ids)
+            except BulkWriteError as e:  # duplicates are skipped, the rest still go in
+                return e.details.get("nInserted", 0)
+
+        return self._run(go) if records else 0
+
     def get(self, trans_id):
         return self._run(lambda col: col.find_one({"trans_id": trans_id}, {"_id": 0}))
 
@@ -164,7 +197,7 @@ class MongoRepository(Repository):
         return self._run(lambda col: list(col.find(query, {"_id": 0}).sort("trans_time", 1)))
 
     def list(self, limit=50, decisions=None, unlabeled=False, since=None, cc_num=None):
-        query: dict = {}
+        query: dict = {"seed": {"$ne": True}}
         if decisions:
             query["decision"] = {"$in": decisions}
         if unlabeled:

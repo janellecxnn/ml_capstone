@@ -3,10 +3,12 @@
 Every model the API can use has the same shape:
     version: str
     is_real: bool
+    fallback_reason: str | None      set when the real model should have loaded but didn't
     score(tx: dict, history: list[dict]) -> (score in [0, 1], top reasons)
+    score_frame(df) -> (scores, reasons per row)       for /predict/batch
 
-Right now only DummyModel exists. In Phase 3 a RealModel (A's LightGBM + SHAP)
-is added behind the same interface, so nothing else in the API has to change.
+RealModel is A's LightGBM (ml/models/lgbm-v1.joblib) with SHAP reasons. DummyModel is a
+hand-written rule used when that file is missing, so the API never fails to start.
 """
 import json
 import logging
@@ -14,7 +16,11 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
+
 from api.schemas import Reason
+from features.build import FEATURE_COLUMNS, build_features
 
 log = logging.getLogger(__name__)
 
@@ -30,9 +36,17 @@ class DummyModel:
     version = "dummy-v0"
     is_real = False
 
+    def __init__(self, fallback_reason: str | None = None):
+        self.fallback_reason = fallback_reason
+
+    def score_frame(self, df: pd.DataFrame) -> tuple[list[float], list[list[Reason]]]:
+        # Each row scored on its own (the dummy rule only needs history for two of its parts).
+        results = [self.score(row, []) for row in df.to_dict("records")]
+        return [s for s, _ in results], [r for _, r in results]
+
     def score(self, tx: dict, history: list[dict]) -> tuple[float, list[Reason]]:
         amount = tx["amount"]
-        hour = tx["trans_time"].hour
+        hour = pd.Timestamp(tx["trans_time"]).hour
         past_amounts = [h["amount"] for h in history]
         avg = sum(past_amounts) / len(past_amounts) if past_amounts else None
 
@@ -79,7 +93,71 @@ def load_thresholds(path: str) -> Thresholds:
     return t
 
 
+class RealModel:
+    """A's LightGBM model. Features come from the shared features.build_features(), so the API
+    computes exactly what training computed. Reasons are SHAP values: LightGBM's pred_contrib
+    is TreeSHAP (the same numbers shap.TreeExplainer gives), in log-odds units."""
+
+    is_real = True
+    fallback_reason = None
+
+    def __init__(self, model, version: str):
+        self.model = model
+        self.version = version
+        expected = list(getattr(model, "feature_name_", FEATURE_COLUMNS))
+        if expected != FEATURE_COLUMNS:
+            raise ValueError("Model was trained on different features than features/build.py builds. "
+                             "Retrain (python -m ml.train) or update features/.")
+
+    def _predict(self, feats: pd.DataFrame) -> tuple[np.ndarray, list[list[Reason]]]:
+        feats = feats[FEATURE_COLUMNS]
+        scores = self.model.predict_proba(feats)[:, 1]
+        contrib = self.model.predict(feats, pred_contrib=True)[:, :-1]  # last column is the bias
+        reasons = []
+        for row in contrib:
+            top = np.argsort(-np.abs(row))[:3]
+            reasons.append([Reason(feature=FEATURE_COLUMNS[i], impact=round(float(row[i]), 4)) for i in top])
+        return scores, reasons
+
+    def score(self, tx: dict, history: list[dict]) -> tuple[float, list[Reason]]:
+        rows = pd.DataFrame([*history, tx])        # the new transaction is the last row
+        feats = build_features(rows).iloc[[-1]]
+        scores, reasons = self._predict(feats)
+        return round(float(scores[0]), 4), reasons[0]
+
+    def score_frame(self, df: pd.DataFrame) -> tuple[list[float], list[list[Reason]]]:
+        scores, reasons = self._predict(build_features(df))
+        return [round(float(s), 4) for s in scores], reasons
+
+
 def load_model(settings):
-    # Phase 3: if settings.model_path exists, load A's model here and return a RealModel.
-    log.warning("Using DummyModel (real model not wired in yet)")
-    return DummyModel()
+    """Load A's model once at startup. Any problem -> DummyModel, and /health says degraded."""
+    path = Path(settings.model_path)
+    if not path.exists():
+        log.error("Model file %s not found: using DummyModel", path)
+        return DummyModel(fallback_reason=f"model file {path} not found")
+    try:
+        import joblib
+
+        version = _model_version(settings.thresholds_path, default=path.stem)
+        model = RealModel(joblib.load(path), version)
+    except Exception as e:  # corrupt file, version mismatch, wrong features...
+        log.exception("Could not load model %s: using DummyModel", path)
+        return DummyModel(fallback_reason=f"could not load {path}: {e}")
+    log.info("Loaded model %s from %s", model.version, path)
+    return model
+
+
+def _model_version(thresholds_path: str, default: str) -> str:
+    try:
+        return json.loads(Path(thresholds_path).read_text())["model_version"]
+    except (OSError, ValueError, KeyError):
+        return default
+
+
+def load_reference_scores(path: str) -> list[float]:
+    """Scores the model gave on validation data: the baseline /metrics compares against (PSI)."""
+    try:
+        return [float(s) for s in json.loads(Path(path).read_text()).get("reference_scores", [])]
+    except (OSError, ValueError, TypeError):
+        return []
