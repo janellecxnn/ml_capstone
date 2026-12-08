@@ -5,3 +5,6 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 110
 extend-exclude = ["ml/notebooks"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["api", "features", "ml", "simulator", "api_client"]
