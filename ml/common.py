@@ -14,7 +14,7 @@ COMPARE_DIR = MODELS_DIR / "compare"   # the non-deployed comparison models (git
 REPORTS_DIR = Path("ml/reports")
 FIGURES_DIR = Path("ml/figures")
 
-MODEL_VERSION = "lgbm-v1"
+MODEL_VERSION = "lgbm-v2"
 SEED = 42
 
 # Cost model used to pick thresholds (see README, "Thresholds").
@@ -26,6 +26,36 @@ BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
 INK, INK_2, GRID = "#191919", "#666666", "#e6e6e6"
 MODEL_COLORS = {"Logistic regression": BLUE, "Random forest": ORANGE,
                 "LightGBM": AQUA, "Isolation forest": YELLOW}
+
+
+def has_history(X: pd.DataFrame) -> np.ndarray:
+    """Rows whose card made at least one transaction in the previous 30 days.
+
+    Training uses only these rows. In Sparkov, every card that first appears after January 2019 starts
+    with fraud (53 of 53 no-history transactions after the first month are fraud), so a model trained on
+    all rows learns "new card = fraud". That's a quirk of the simulator, and it would treat real new
+    customers unfairly. The API still scores no-history transactions; the model judges them on
+    amount, time, category and distance instead."""
+    return (X["txn_count_30d"] > 0).to_numpy()
+
+
+def fit_platt(raw_scores, y) -> dict:
+    """Fit Platt scaling (see features/scoring.py) on validation scores."""
+    from sklearn.linear_model import LogisticRegression
+
+    from features.scoring import logit
+
+    lr = LogisticRegression(C=1e6, max_iter=1000).fit(logit(raw_scores).reshape(-1, 1), np.asarray(y))
+    return {"method": "platt", "a": round(float(lr.coef_[0, 0]), 6), "b": round(float(lr.intercept_[0]), 6)}
+
+
+def calibration_report(y, p, bins: int = 10) -> dict:
+    """Brier score and expected calibration error (ECE) over equal-count bins of predicted probability."""
+    y, p = np.asarray(y, dtype=float), np.asarray(p, dtype=float)
+    order = np.argsort(p)
+    groups = np.array_split(order, bins)
+    ece = sum(len(g) / len(p) * abs(p[g].mean() - y[g].mean()) for g in groups)
+    return {"brier": round(float(np.mean((p - y) ** 2)), 6), "ece": round(float(ece), 6)}
 
 
 def load_dataset() -> tuple[pd.DataFrame, pd.DataFrame]:

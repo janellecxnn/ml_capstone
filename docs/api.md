@@ -12,7 +12,12 @@ Interactive docs with "Try it out": **`/docs`** (Swagger) and `/redoc`.
 | GET | [`/transactions`](#get-transactions) | Recent predictions (live feed, review queue) |
 | PATCH | [`/transactions/{trans_id}`](#patch-transactionstrans_id) | Analyst marks a transaction fraud / not fraud |
 
-Errors are always JSON. `422` = your input is invalid (the body says which field and why), `404` = unknown
+**Authentication.** If the server has `API_KEY` set (the deployed API should), `/predict`, `/predict/batch`
+and both `/transactions` endpoints need the header `X-API-Key: <key>`; otherwise they return `401`. `/health`,
+`/metrics` and `/docs` are always open. In Swagger, click **Authorize** and paste the key. Locally, with no
+`API_KEY`, nothing needs a key.
+
+Errors are always JSON. `401` = missing or wrong API key, `422` = your input is invalid (the body says which field and why), `404` = unknown
 `trans_id`, `503` = database unavailable (try again shortly), `500` = unexpected server error (logged).
 
 ---
@@ -32,7 +37,7 @@ Request: one transaction. All fields are required; unknown fields are rejected.
 | `cust_long`, `merch_long` | number | −180 to 180 |
 
 ```bash
-curl -X POST http://localhost:8000/predict -H "Content-Type: application/json" -d '{
+curl -X POST http://localhost:8000/predict -H "Content-Type: application/json" -H "X-API-Key: $API_KEY" -d '{
   "trans_id": "abc123", "cc_num": "4532xxxxxxxx1234", "trans_time": "2026-12-09T02:14:00",
   "amount": 842.50, "merchant": "fraud_Kirlin and Sons", "category": "shopping_net",
   "cust_lat": 1.3521, "cust_long": 103.8198, "merch_lat": 1.2903, "merch_long": 103.8519}'
@@ -44,7 +49,8 @@ import requests
 tx = {"trans_id": "abc123", "cc_num": "4532xxxxxxxx1234", "trans_time": "2026-12-09T02:14:00",
       "amount": 842.50, "merchant": "fraud_Kirlin and Sons", "category": "shopping_net",
       "cust_lat": 1.3521, "cust_long": 103.8198, "merch_lat": 1.2903, "merch_long": 103.8519}
-print(requests.post("http://localhost:8000/predict", json=tx, timeout=10).json())
+headers = {"X-API-Key": "<your key>"}   # leave out if the server has no API_KEY
+print(requests.post("http://localhost:8000/predict", json=tx, headers=headers, timeout=10).json())
 ```
 
 Response:
@@ -52,22 +58,24 @@ Response:
 ```json
 {
   "trans_id": "abc123",
-  "score": 0.9807,
+  "score": 0.4186,
   "decision": "block",
   "top_reasons": [
-    {"feature": "amount", "impact": 8.4695},
-    {"feature": "txn_count_30d", "impact": 3.1682},
-    {"feature": "hour", "impact": 1.9586}
+    {"feature": "amount", "impact": 8.3682},
+    {"feature": "txn_count_30d", "impact": 1.7205},
+    {"feature": "hour", "impact": 1.302}
   ],
-  "model_version": "lgbm-v1"
+  "model_version": "lgbm-v2"
 }
 ```
 
-- `score`: fraud probability from the model, 0–1.
+- `score`: calibrated probability that the transaction is fraud, 0–1 (0.42 ≈ a 42% chance).
 - `decision`: `block` if score ≥ the block threshold, `review` if ≥ the review threshold, else `approve`.
-  Thresholds come from `ml/models/thresholds.json` (currently review ≥ 0.047, block ≥ 0.778) and are shown by `/metrics`.
+  Thresholds come from `ml/models/thresholds.json` (currently review ≥ 0.0067, block ≥ 0.4148) and are shown by
+  `/metrics`. Review starts low on purpose: an average fraud costs ~$540 and a review $5, so even a 0.7% chance is
+  worth a look.
 - `top_reasons`: the 3 features with the largest SHAP values for this transaction. Positive `impact` pushes
-  towards fraud, negative towards legitimate (units: log-odds). Feature names are listed in the README.
+  towards fraud, negative towards legitimate (units: the model's raw log-odds, before calibration). Feature names are listed in the README.
 - The API looks up the card's last 30 days of transactions in the database to compute the time-window features,
   then stores this transaction (so it becomes history for the next one).
 - Sending the same `trans_id` again returns the stored answer and is not logged twice.
@@ -88,12 +96,12 @@ Upload a CSV (multipart field `file`, max 10,000 rows / 20 MB). Columns: the `/p
 Each card's history comes from the file itself, and batch results are not logged.
 
 ```bash
-curl -F "file=@simulator/sample_batch.csv" http://localhost:8000/predict/batch -o scored.csv
+curl -F "file=@simulator/sample_batch.csv" -H "X-API-Key: $API_KEY" http://localhost:8000/predict/batch -o scored.csv
 ```
 
 ```python
 with open("simulator/sample_batch.csv", "rb") as f:
-    r = requests.post("http://localhost:8000/predict/batch", files={"file": f}, timeout=120)
+    r = requests.post("http://localhost:8000/predict/batch", files={"file": f}, headers=headers, timeout=120)
 open("scored.csv", "wb").write(r.content)
 ```
 
@@ -107,7 +115,7 @@ curl http://localhost:8000/health
 ```
 
 ```json
-{"status": "ok", "model_version": "lgbm-v1", "model": "real", "db": "ok", "uptime_s": 5321, "issues": []}
+{"status": "ok", "model_version": "lgbm-v2", "model": "real", "db": "ok", "uptime_s": 5321, "issues": []}
 ```
 
 `status` is `degraded` (still HTTP 200, still scoring) when the database is unreachable (`db: "down"`) or the
@@ -127,7 +135,7 @@ curl http://localhost:8000/metrics
   "psi": 0.08, "psi_window": 400,
   "requests_per_min": [{"minute": "2026-12-07T13:12:00Z", "requests": 120, "flag_rate": 0.17,
                         "avg_latency_ms": 39.1, "psi": 0.11}],
-  "model_version": "lgbm-v1", "thresholds": {"review": 0.047, "block": 0.7781}
+  "model_version": "lgbm-v2", "thresholds": {"review": 0.0067, "block": 0.4148}
 }
 ```
 
@@ -145,12 +153,12 @@ Query parameters: `limit` (1–500, default 50), `decision` (comma-separated, e.
 `unlabeled` (`true` = only rows no analyst has labelled), `since` (ISO time, by scoring time), `cc_num`.
 
 ```bash
-curl "http://localhost:8000/transactions?decision=review,block&unlabeled=true&limit=20"
+curl -H "X-API-Key: $API_KEY" "http://localhost:8000/transactions?decision=review,block&unlabeled=true&limit=20"
 ```
 
 ```python
 queue = requests.get("http://localhost:8000/transactions",
-                     params={"decision": "review,block", "unlabeled": True, "limit": 20}).json()
+                     params={"decision": "review,block", "unlabeled": True, "limit": 20}, headers=headers).json()
 ```
 
 Returns a list, newest first. Each item has every `/predict` input and output field plus
@@ -159,11 +167,11 @@ Returns a list, newest first. Each item has every `/predict` input and output fi
 ## PATCH /transactions/{trans_id}
 
 ```bash
-curl -X PATCH http://localhost:8000/transactions/abc123 -H "Content-Type: application/json" -d '{"label": "fraud"}'
+curl -X PATCH http://localhost:8000/transactions/abc123 -H "Content-Type: application/json" -H "X-API-Key: $API_KEY" -d '{"label": "fraud"}'
 ```
 
 ```python
-requests.patch("http://localhost:8000/transactions/abc123", json={"label": "not_fraud"})
+requests.patch("http://localhost:8000/transactions/abc123", json={"label": "not_fraud"}, headers=headers)
 ```
 
 Returns the updated record. `404` if the `trans_id` is unknown, `422` if the label isn't `fraud` or `not_fraud`.

@@ -43,6 +43,16 @@ def dashboard():
                 help="Recent scores vs validation scores. <0.1 stable, 0.1–0.25 moderate, >0.25 large shift.")
     for issue in health.get("issues", []):
         st.warning(issue, icon="⚠️")
+    if psi is not None and psi >= 0.25:
+        st.info(
+            "**Large score drift, which is expected during the demo.** The simulator deliberately replays cards "
+            "that are about to be hit by fraud (`--fraud-boost`, half the cards by default), so far more of "
+            "today's traffic is fraud than the 0.6% the model saw in its validation month. The drift check is "
+            "doing its job: it notices the traffic no longer looks like the data the model was tuned on. In "
+            "production, a PSI above 0.25 for a sustained period would trigger a review of the thresholds or a "
+            "retrain. (Run the simulator with `--fraud-boost 0` to see normal traffic.)",
+            icon="ℹ️",
+        )
 
     series = pd.DataFrame(m["requests_per_min"])
     if series.empty:

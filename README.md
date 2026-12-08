@@ -19,27 +19,30 @@ LightGBM trained on 11 months of transactions and tested on the **next 2½ month
 
 | Model | PR-AUC | ROC-AUC | Recall @ precision ≥ 0.8 |
 |---|---|---|---|
-| **LightGBM** (deployed) | **0.971** | 0.9997 | 0.944 |
+| **LightGBM** (deployed, `lgbm-v2`) | **0.970** | 0.9997 | 0.949 |
 | Random forest | 0.962 | 0.9995 | 0.943 |
-| Logistic regression (baseline) | 0.381 | 0.9841 | 0.000 |
-| Isolation forest (unsupervised) | 0.325 | 0.9507 | 0.001 |
+| Logistic regression (baseline) | 0.380 | 0.9842 | 0.000 |
+| Isolation forest (unsupervised) | 0.298 | 0.9472 | 0.001 |
 
-At the chosen thresholds on the test months:
+Scores are **calibrated probabilities**: a score of 0.4 means roughly a 40% chance of fraud. At the chosen
+thresholds on the test months:
 
 | Decision | Transactions | Of which fraud |
 |---|---|---|
-| ✅ Approve (score < 0.047) | 124,931 | 8 |
-| ⚠️ Review (0.047 – 0.778) | 882 | 67 |
-| ⛔ Block (≥ 0.778) | 808 | 734 (91% precision) |
+| ✅ Approve (< 0.7% chance of fraud) | 124,482 | 4 |
+| ⚠️ Review (0.7% – 41%) | 1,349 | 76 |
+| ⛔ Block (≥ 41%) | 790 | 729 (92% precision) |
 
-- **99.0% of fraud caught** (801 of 809) while flagging 1.3% of transactions.
-- Fraud losses on the test months: **$435,735 with no model → $5,626 with it** (missed fraud plus $5 of analyst
-  time per false alarm), **98.7% less**.
-- API latency (local, with the real model): **p50 38 ms, p95 49 ms** server-side.
+- **99.5% of fraud caught** (805 of 809) while flagging 1.7% of transactions.
+- Fraud losses on the test months: **$435,735 with no model → $6,762 with it** (missed fraud plus $5 of analyst
+  time per false alarm), **98.4% less**.
+- Why review at only a 0.7% chance? An average fraud here costs about $540, and a review costs $5, so checking
+  a 1-in-150 chance is still worth it.
+- API latency (local, with the real model): **p50 38 ms, p95 57 ms** server-side.
 
 <p>
 <img src="ml/figures/pr_curves.png" width="49%" alt="Precision-recall curves of the four models on the test months">
-<img src="ml/figures/shap_importance.png" width="49%" alt="Mean absolute SHAP value per feature">
+<img src="ml/figures/calibration.png" width="40%" alt="Reliability diagram: calibrated scores follow the diagonal">
 </p>
 
 Why PR-AUC and not accuracy: only 0.6% of transactions are fraud, so a model that approves everything is
@@ -55,7 +58,7 @@ flowchart LR
         direction TB
         R[routes] --> S["Scorer<br/>api/service.py"]
         S --> F["build_features()<br/>features/build.py"]
-        F --> M["LightGBM + SHAP<br/>ml/models/lgbm-v1.joblib"]
+        F --> M["LightGBM + SHAP<br/>ml/models/lgbm-v2.joblib"]
         S --> MET["metrics<br/>latency · flag rate · PSI"]
     end
     S <-->|"card history (30 days)<br/>+ prediction log"| DB[("MongoDB Atlas")]
@@ -66,8 +69,8 @@ flowchart LR
 1. A transaction arrives at `POST /predict`.
 2. The API fetches that card's last 30 days from MongoDB and calls `features.build_features()`, **the same
    function used in training**, so there is no training/serving skew (a parity test checks this).
-3. LightGBM gives the score, and SHAP gives the top three reasons. Thresholds from `ml/models/thresholds.json`
-   turn the score into a decision.
+3. LightGBM gives the score (calibrated into a probability), and SHAP gives the top three reasons. Thresholds
+   from `ml/models/thresholds.json` turn the score into a decision.
 4. The prediction is logged, which also makes it history for the card's next transaction. Analysts label
    flagged rows in the review queue.
 5. If the database is down, the API still scores (without history) and `/health` reports `degraded`. If the
@@ -76,12 +79,12 @@ flowchart LR
 ## Repository
 
 ```
-features/     load.py (Sparkov → contract columns), build.py (feature engineering, shared)
+features/     load.py (Sparkov → contract columns), build.py (feature engineering), scoring.py (calibration)
 ml/           eda.py, train.py, evaluate.py, common.py · notebooks/ · models/ · figures/ · reports/
 api/          FastAPI app: schemas, routes, scoring service, model, repository (Mongo/in-memory), metrics
 frontend/     Streamlit dashboard: app.py + views/ (score, live feed, review queue, monitoring, batch)
 simulator/    replay.py streams test transactions to the API; sample_batch.csv
-tests/        61 pytest tests: schemas, endpoints, batch, metrics, features, model parity, dashboard pages
+tests/        79 pytest tests: schemas, endpoints, batch, metrics, features, model parity, dashboard pages
 docs/         api.md, troubleshooting.md, deployment.md, business-plan.md, presentation.md, backend-plan.md
 ```
 
@@ -95,7 +98,7 @@ cd ml_capstone
 python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env              # optional: add DATABASE_URL; without it, data is kept in memory
+cp .env.example .env              # optional: DATABASE_URL (else data stays in memory), API_KEY (else API is open)
 ```
 
 **Run the API and the dashboard** (two terminals):
@@ -139,8 +142,13 @@ uses the Kaggle files instead whenever they are in `ml/data/`.
 
 ## ML details
 
-- **Split:** by time, never randomly. Train Jan–Nov 2019 (778k rows), validation Dec 2019 (thresholds, early
-  stopping), test Jan–Mar 2020.
+- **Split:** by time, never randomly. Train Jan–Nov 2019 (778k rows), validation Dec 2019 (calibration,
+  thresholds, early stopping), test Jan–Mar 2020.
+- **Training rows:** only transactions whose card has some 30-day history. In Sparkov, every card that first
+  appears after January 2019 starts with fraud (53 of 53 such transactions), so a model trained on everything
+  learns "new card = fraud". Leaving those 952 rows out halves the share of legitimate transactions that would be
+  *blocked* just for coming from a new card (0.27% → 0.14%), at no cost in PR-AUC. New cards are still scored, on
+  amount, time, category and distance.
 - **Features** (`features/build.py`): amount; hour, day of week, weekend; the card's transaction count and mean
   amount over the previous 1 h and 24 h; count over 30 days; `amount_vs_avg` (amount ÷ 30-day average);
   customer–merchant distance (haversine); `is_new_merchant` (not used in 30 days); category one-hot. Window
@@ -148,9 +156,12 @@ uses the Kaggle files instead whenever they are in `ml/data/`.
   computed the same way for one transaction in the API as for a million in training.
 - **Imbalance:** class weights (`balanced` for logistic regression and random forest; LightGBM
   `scale_pos_weight` = √(legit/fraud) ≈ 13, chosen over the full ratio on validation PR-AUC). No oversampling.
-- **Thresholds** (cost model on the validation month): a missed fraud costs its amount, a false alarm costs $5
-  of analyst time. The review threshold minimises that cost; the block threshold is the lowest score at which
-  ≥ 90% of blocked transactions are fraud.
+- **Calibration:** class weights inflate LightGBM's raw scores. Platt scaling fitted on the validation month
+  (`features/scoring.py`) maps them to probabilities without changing the ranking. Expected calibration error on
+  the test months falls from 0.0026 to 0.00006.
+- **Thresholds** (cost model on the validation month, on calibrated scores): a missed fraud costs its amount, a
+  false alarm costs $5 of analyst time. The review threshold minimises that cost; the block threshold is the
+  lowest score at which ≥ 90% of blocked transactions are fraud.
 - **Explanations:** SHAP (TreeSHAP) values per prediction, top three by absolute impact. Globally, the amount,
   30-day count, 24-hour mean amount, hour and category matter most.
 - **Monitoring:** PSI of recent scores against validation scores flags drift.
@@ -172,14 +183,20 @@ uses the Kaggle files instead whenever they are in `ml/data/`.
 | GET | `/transactions` | recent predictions (live feed, review queue) |
 | PATCH | `/transactions/{id}` | analyst label: fraud / not_fraud |
 
+When the server has `API_KEY` set, the scoring and transaction endpoints need an `X-API-Key` header (the
+dashboard and simulator send it from their own `API_KEY` setting). `/health`, `/metrics` and `/docs` stay open.
+
 Request/response examples: [docs/api.md](docs/api.md). Problems: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## Limitations
 
 - Synthetic data: real fraud patterns are messier and change faster. The model would need retraining on the
   client's own labelled data, which the review queue collects.
-- The model learned that cards with **no history** are riskier (`txn_count_30d` is a top feature). That holds in
-  Sparkov but would penalise genuinely new customers, so a real deployment should treat them separately.
+- Cards with **no history** still score somewhat higher than established ones (1.5% vs 1.1% of legitimate
+  transactions flagged for review), partly because "has the card been active" is genuinely informative. A real
+  deployment should watch new-customer outcomes separately.
+- The API key is one shared secret: enough to stop casual abuse of a public demo, not per-client access control
+  or rate limiting.
 - `/metrics` counters are per API process and reset on restart (the database keeps every prediction).
 - The free hosting tiers sleep when idle: the first request can take ~1 minute.
 

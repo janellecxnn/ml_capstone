@@ -13,12 +13,22 @@ TOWARDS_FRAUD, TOWARDS_LEGIT = "#ec4647", "#257de0"   # diverging pair for SHAP 
 SERIES = "#257de0"
 
 
-def api_url() -> str:
+def _setting(name: str) -> str | None:
+    """Streamlit secrets first (Streamlit Cloud), then environment variables (local, Docker)."""
     try:
-        url = st.secrets.get("API_URL")
+        value = st.secrets.get(name)
     except (FileNotFoundError, st.errors.StreamlitAPIException):
-        url = None
-    return (url or os.getenv("API_URL") or "http://localhost:8000").rstrip("/")
+        value = None
+    return value or os.getenv(name)
+
+
+def api_url() -> str:
+    return (_setting("API_URL") or "http://localhost:8000").rstrip("/")
+
+
+def api_key_headers() -> dict:
+    key = _setting("API_KEY")
+    return {"X-API-Key": key} if key else {}
 
 
 @st.cache_resource
@@ -33,10 +43,14 @@ class ApiError(Exception):
 def call(method: str, path: str, timeout: float = 30, **kwargs):
     """Call the API. Raises ApiError with a readable message instead of a stack trace."""
     try:
-        r = _session().request(method, f"{api_url()}{path}", timeout=timeout, **kwargs)
+        headers = {**api_key_headers(), **kwargs.pop("headers", {})}
+        r = _session().request(method, f"{api_url()}{path}", timeout=timeout, headers=headers, **kwargs)
     except requests.RequestException as e:
         raise ApiError(f"API not reachable at {api_url()} ({e.__class__.__name__}). "
                        "Is it running? On Render the first request after a nap can take ~1 minute.") from e
+    if r.status_code == 401:
+        raise ApiError("The API rejected the API key. Set API_KEY in the dashboard's secrets to the same "
+                       "value as the API's API_KEY.")
     if r.status_code >= 400:
         try:
             detail = r.json().get("detail", r.text)

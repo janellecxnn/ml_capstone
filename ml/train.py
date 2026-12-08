@@ -1,8 +1,8 @@
 """Train the four models, pick thresholds and save the deployable model.  Run:  python -m ml.train
 
 Outputs
-- ml/models/lgbm-v1.joblib        the deployed LightGBM model (load: joblib.load(path))
-- ml/models/thresholds.json       review / block cut-offs, model_version, feature list, reference scores
+- ml/models/lgbm-v2.joblib        the deployed LightGBM model (load: joblib.load(path))
+- ml/models/thresholds.json       calibration, review / block cut-offs, model_version, features, reference scores
 - ml/models/compare/*.joblib      logistic regression, random forest, isolation forest (gitignored)
 - ml/reports/train_summary.json   split dates, chosen hyper-parameters, validation PR-AUC per model
 """
@@ -18,6 +18,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from features.build import FEATURE_COLUMNS, HISTORY_DAYS
+from features.scoring import calibrate
 from ml.common import (
     BLOCK_MIN_PRECISION,
     COMPARE_DIR,
@@ -26,6 +27,9 @@ from ml.common import (
     MODELS_DIR,
     REPORTS_DIR,
     SEED,
+    calibration_report,
+    fit_platt,
+    has_history,
     load_dataset,
     pick_thresholds,
     ranking_metrics,
@@ -64,9 +68,11 @@ def main() -> None:
     df, X = load_dataset()
     y = df["is_fraud"].to_numpy()
     split = time_split(df["trans_time"]).to_numpy()
-    tr, va = split == "train", split == "val"
+    in_train, va = split == "train", split == "val"
+    tr = in_train & has_history(X)  # see has_history(): avoid learning "new card = fraud"
     X_tr, y_tr, X_val, y_val = X[tr], y[tr], X[va], y[va]
-    log(f"  train {tr.sum():,} rows ({y_tr.sum()} fraud), val {va.sum():,} rows ({y_val.sum()} fraud)")
+    log(f"  train {tr.sum():,} rows ({y_tr.sum()} fraud; {(in_train & ~tr).sum():,} rows without 30-day "
+        f"history left out), val {va.sum():,} rows ({y_val.sum()} fraud)")
 
     COMPARE_DIR.mkdir(parents=True, exist_ok=True)
     val_scores = {}
@@ -99,8 +105,15 @@ def main() -> None:
     for name, m in val_metrics.items():
         log(f"  val {name:20s} {m}")
 
-    log("Choosing thresholds on the validation months...")
-    lgbm_val = val_scores["LightGBM"]
+    log("Calibrating LightGBM scores on the validation month (Platt scaling)...")
+    calibration = fit_platt(val_scores["LightGBM"], y_val)
+    lgbm_val = calibrate(val_scores["LightGBM"], calibration)
+    cal_before = calibration_report(y_val, val_scores["LightGBM"])
+    cal_after = calibration_report(y_val, lgbm_val)
+    log(f"  a={calibration['a']}, b={calibration['b']}: Brier {cal_before['brier']} -> {cal_after['brier']}, "
+        f"ECE {cal_before['ece']} -> {cal_after['ece']}")
+
+    log("Choosing thresholds on the validation month (calibrated scores)...")
     thresholds = pick_thresholds(y_val, lgbm_val, df.loc[va, "amount"].to_numpy())
     rng = np.random.default_rng(SEED)
     reference = rng.choice(lgbm_val, size=min(2000, len(lgbm_val)), replace=False)
@@ -108,6 +121,7 @@ def main() -> None:
         "model_version": MODEL_VERSION,
         "review": thresholds["review"],
         "block": thresholds["block"],
+        "calibration": calibration,
         "feature_columns": FEATURE_COLUMNS,
         "history_days": HISTORY_DAYS,
         "cost_model": {"missed_fraud": "transaction amount", "false_alarm": FALSE_ALARM_COST,
@@ -122,7 +136,9 @@ def main() -> None:
         "split": {name: {"from": str(times[split == name].min()), "to": str(times[split == name].max()),
                          "rows": int((split == name).sum()), "frauds": int(y[split == name].sum())}
                   for name in ("train", "val", "test")},
+        "training_rows_without_history_excluded": int((in_train & ~tr).sum()),
         "lightgbm": {"trees": int(lgbm.best_iteration_), "scale_pos_weight": round(spw, 2)},
+        "calibration": {**calibration, "val_before": cal_before, "val_after": cal_after},
         "thresholds": thresholds,
         "val_metrics": val_metrics,
         "train_seconds": round(time.time() - t0),

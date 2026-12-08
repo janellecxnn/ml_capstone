@@ -3,7 +3,7 @@
 Outputs
 - ml/reports/metrics.json      every number in the README / slides
 - ml/reports/results.md        the model comparison table (markdown)
-- ml/figures/pr_curves.png, confusion_matrix.png, shap_importance.png
+- ml/figures/pr_curves.png, confusion_matrix.png, shap_importance.png, calibration.png
 """
 import json
 
@@ -16,6 +16,7 @@ import numpy as np
 import shap
 from sklearn.metrics import confusion_matrix, precision_recall_curve
 
+from features.scoring import calibrate
 from ml.common import (
     COMPARE_DIR,
     FIGURES_DIR,
@@ -26,6 +27,7 @@ from ml.common import (
     MODELS_DIR,
     REPORTS_DIR,
     SEED,
+    calibration_report,
     flag_cost,
     load_dataset,
     ranking_metrics,
@@ -45,10 +47,12 @@ def main() -> None:
 
     lgbm = joblib.load(MODELS_DIR / f"{MODEL_VERSION}.joblib")
     thresholds = json.loads((MODELS_DIR / "thresholds.json").read_text())
+    raw = lgbm.predict_proba(X_te)[:, 1]
+    calibrated = calibrate(raw, thresholds.get("calibration"))
     scores = {
         "Logistic regression": joblib.load(COMPARE_DIR / "logreg.joblib").predict_proba(X_te)[:, 1],
         "Random forest": joblib.load(COMPARE_DIR / "random_forest.joblib").predict_proba(X_te)[:, 1],
-        "LightGBM": lgbm.predict_proba(X_te)[:, 1],
+        "LightGBM": calibrated,
         "Isolation forest": -joblib.load(COMPARE_DIR / "isolation_forest.joblib").score_samples(X_te),
     }
     metrics = {name: ranking_metrics(y_te, s) for name, s in scores.items()}
@@ -73,6 +77,9 @@ def main() -> None:
         "cost_saved_pct": round(100 * (1 - model_cost / no_model_cost), 1),
     }
 
+    calibration = {"raw": calibration_report(y_te, raw), "calibrated": calibration_report(y_te, calibrated)}
+    new_card = new_card_check(lgbm, thresholds, X_te, y_te)
+
     # Global SHAP importance on a sample of test rows
     rng = np.random.default_rng(SEED)
     sample = X_te.iloc[rng.choice(len(X_te), size=min(5000, len(X_te)), replace=False)]
@@ -83,19 +90,48 @@ def main() -> None:
                                  strict=True), key=lambda kv: -kv[1]))
 
     save_json({"test_rows": int(test.sum()), "test_frauds": int(y_te.sum()), "models": metrics,
-               "lightgbm_operating_point": operating, "shap_mean_abs": importance},
+               "lightgbm_operating_point": operating, "calibration": calibration, "new_card_check": new_card,
+               "shap_mean_abs": importance},
               REPORTS_DIR / "metrics.json")
     write_table(metrics, operating)
     plot_pr_curves(y_te, scores, metrics)
     plot_confusion(tn, fp, fn, tp, review_t)
     plot_shap(importance)
+    plot_calibration(y_te, raw, calibrated)
 
     for name, m in metrics.items():
         print(f"  {name:20s} {m}")
     print(f"  LightGBM @ review>={review_t}: precision {operating['precision_flagged']}, "
           f"recall {operating['recall_flagged']}, flags {operating['flag_rate_pct']}% of transactions")
+    print(f"  Calibration on test: Brier {calibration['raw']['brier']} -> {calibration['calibrated']['brier']}, "
+          f"ECE {calibration['raw']['ece']} -> {calibration['calibrated']['ece']}")
+    print(f"  New-card check (legit, established cards): flagged {new_card['flagged_pct_with_history']}% -> "
+          f"{new_card['flagged_pct_as_new_card']}% if the card looked new; blocked "
+          f"{new_card['blocked_pct_with_history']}% -> {new_card['blocked_pct_as_new_card']}%")
     print(f"  Fraud losses: ${no_model_cost:,.0f} with no model -> ${model_cost:,.0f} with the model "
           f"(incl. $5 per false alarm), {operating['cost_saved_pct']}% saved")
+
+
+def new_card_check(model, thresholds: dict, X_te, y_te) -> dict:
+    """Does the model punish a card just for having no history? Take legitimate test transactions from
+    established cards, wipe their history features (as if the card were brand new) and compare decisions."""
+    rows = X_te[(y_te == 0) & (X_te["txn_count_30d"] > 20).to_numpy()]
+    wiped = rows.copy()
+    wiped[["txn_count_1h", "txn_count_24h", "txn_count_30d", "mean_amount_1h", "mean_amount_24h"]] = 0.0
+    wiped["amount_vs_avg"] = 1.0
+    wiped["is_new_merchant"] = 1.0
+    cal = thresholds.get("calibration")
+    kept = calibrate(model.predict_proba(rows)[:, 1], cal)
+    gone = calibrate(model.predict_proba(wiped)[:, 1], cal)
+
+    def pct(x):
+        return round(100 * float(x.mean()), 2)
+
+    return {"legit_rows": len(rows),
+            "flagged_pct_with_history": pct(kept >= thresholds["review"]),
+            "flagged_pct_as_new_card": pct(gone >= thresholds["review"]),
+            "blocked_pct_with_history": pct(kept >= thresholds["block"]),
+            "blocked_pct_as_new_card": pct(gone >= thresholds["block"])}
 
 
 def write_table(metrics: dict, op: dict) -> None:
@@ -157,6 +193,29 @@ def plot_confusion(tn, fp, fn, tp, threshold) -> None:
                  color=INK, fontweight="bold", pad=12)
     fig.tight_layout()
     fig.savefig(FIGURES_DIR / "confusion_matrix.png", dpi=150)
+    plt.close(fig)
+
+
+def plot_calibration(y, raw, calibrated, bins: int = 10) -> None:
+    """Reliability diagram: predicted probability vs the actual fraud rate, among flagged-range scores."""
+    fig, ax = plt.subplots(figsize=(6.5, 6))
+    ax.plot([0, 1], [0, 1], color=INK_2, linewidth=1, linestyle="--")
+    ax.text(0.62, 0.55, "perfectly calibrated", color=INK_2, fontsize=9, rotation=45)
+    for name, p, color in [("Raw LightGBM score", raw, MODEL_COLORS["Random forest"]),
+                           ("Calibrated score (deployed)", calibrated, MODEL_COLORS["LightGBM"])]:
+        top = p >= 0.01  # the 99% of transactions near 0 would dominate equal-count bins
+        order = np.argsort(p[top])
+        groups = np.array_split(order, bins)
+        xs = [p[top][g].mean() for g in groups]
+        ys = [y[top][g].mean() for g in groups]
+        ax.plot(xs, ys, color=color, linewidth=2, marker="o", markersize=7, label=name)
+    style(ax, "Does a score of 0.6 mean a 60% chance of fraud?", "Predicted probability",
+          "Actual share that was fraud")
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.legend(frameon=False, labelcolor=INK, loc="upper left")
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "calibration.png", dpi=150)
     plt.close(fig)
 
 

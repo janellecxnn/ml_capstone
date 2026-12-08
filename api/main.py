@@ -17,8 +17,9 @@ from api.service import Scorer
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 
-def create_app(repo: Repository | None = None, model=None, thresholds=None) -> FastAPI:
-    """Build the app. Tests pass in their own repo/model; production builds them from settings."""
+def create_app(repo: Repository | None = None, model=None, thresholds=None,
+               api_key: str | None = None) -> FastAPI:
+    """Build the app. Tests pass in their own repo/model/key; production builds them from settings."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -32,6 +33,9 @@ def create_app(repo: Repository | None = None, model=None, thresholds=None) -> F
             history_days=settings.history_days,
             metrics=Metrics(load_reference_scores(settings.thresholds_path)),
         )
+        app.state.api_key = settings.api_key if api_key is None else api_key
+        if not app.state.api_key:
+            logging.getLogger("api").warning("API_KEY not set: scoring endpoints are open to anyone")
         app.state.started_at = time.time()
         yield
 
