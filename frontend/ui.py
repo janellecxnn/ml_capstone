@@ -14,43 +14,76 @@ DECISION_COLOURS = {"approve": BLUE, "review": "#f5b84a", "block": MAGENTA}
 
 CSS = f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@300;400;500;600;700;800&display=swap');
-html, body, [class*="css"], .stApp, .stMarkdown, button, input, textarea, select {{
-  font-family: 'Figtree', sans-serif !important; font-weight: 300;
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap');
+html, body, .stApp, .stMarkdown, button, input, textarea, select, label, p, li {{
+  font-family: 'Figtree', sans-serif !important;
 }}
-h1, h2, h3, .kpi-value, .greeting, .pill {{ font-family: 'Figtree', sans-serif !important; }}
 .stApp {{ background: {BG}; }}
+.stApp, .stMarkdown p, .stMarkdown li {{ font-size: 16.5px; line-height: 1.6; font-weight: 400; }}
 [data-testid="stHeader"] {{ background: transparent; }}
-[data-testid="stSidebar"] {{ background: #232636; border-right: 1px solid rgba(255,255,255,0.04); }}
-[data-testid="stSidebarNav"] a span {{ font-size: 15px; }}
-.block-container {{ padding-top: 2.2rem; max-width: 1280px; }}
-h1 {{ font-weight: 700 !important; letter-spacing: -0.025em; font-size: 2.6rem !important; }}
-h2, h3 {{ font-weight: 700 !important; letter-spacing: -0.015em; }}
+[data-testid="stSidebar"] {{ background: #232636; border-right: 1px solid rgba(255,255,255,0.05); }}
+[data-testid="stSidebarNav"] a span, [data-testid="stSidebarNav"] span {{ font-size: 16px; font-weight: 500; }}
+[data-testid="stSidebarNavSeparator"] + div, [data-testid="stNavSectionHeader"] {{
+  font-size: 12px !important; font-weight: 700 !important; letter-spacing: .1em; text-transform: uppercase;
+  color: {MUTED} !important; }}
+.block-container {{ padding-top: 2.4rem; max-width: 1280px; }}
 
-/* cards */
-.card {{ background: {CARD}; border-radius: 18px; padding: 20px 24px; height: 100%;
-        box-shadow: 0 1px 0 rgba(255,255,255,0.03) inset; }}
-.kpi-label {{ display:flex; align-items:center; gap:10px; color:{WHITE}; font-size:15px; opacity:.9 }}
+/* typography */
+h1 {{ font-weight: 800 !important; letter-spacing: -0.03em; font-size: 2.9rem !important; line-height: 1.1 !important; }}
+h2 {{ font-weight: 700 !important; letter-spacing: -0.02em; font-size: 1.7rem !important; }}
+h3 {{ font-weight: 700 !important; letter-spacing: -0.01em; font-size: 1.3rem !important; }}
+label, [data-testid="stWidgetLabel"] p {{ font-size: 15px !important; font-weight: 600 !important; color: {WHITE} !important; }}
+
+/* section header, like "Project Workflow" */
+.section {{ display:flex; align-items:center; gap:12px; margin: 30px 0 14px; font-size: 19px;
+           font-weight: 700; color: {WHITE}; letter-spacing: -0.01em; }}
+.section .ico {{ width:32px; height:32px; border-radius:10px; display:grid; place-items:center; font-size:16px;
+                background: rgba(227,82,200,0.14); }}
+.section-sub {{ color:{MUTED}; font-size:14.5px; margin:-8px 0 14px 44px; }}
+
+/* cards: every block gets the same surface */
+.card,
+[data-testid="stMetric"],
+[data-testid="stForm"],
+[data-testid="stPlotlyChart"],
+[data-testid="stExpander"],
+[class*="st-key-card"] {{
+  background: {CARD}; border-radius: 18px !important; border: 1px solid rgba(255,255,255,0.06) !important;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.18);
+}}
+.card {{ padding: 22px 24px; height: 100%; }}
+[data-testid="stMetric"] {{ padding: 20px 22px; }}
+[data-testid="stForm"], [class*="st-key-card"] {{ padding: 22px 24px !important; }}
+[data-testid="stPlotlyChart"] {{ padding: 12px 14px; }}
+[data-testid="stDataFrame"] {{ border-radius: 14px; overflow: hidden; border: 1px solid rgba(255,255,255,0.06); }}
+[data-testid="stMetricLabel"] p {{ font-size: 15px !important; font-weight: 600 !important; color: {MUTED} !important; }}
+[data-testid="stMetricValue"] {{ font-size: 2.3rem !important; font-weight: 800 !important; letter-spacing: -0.02em; }}
+[data-testid="stAlert"] {{ border-radius: 14px; }}
+
+/* KPI tiles */
+.kpi-label {{ display:flex; align-items:center; gap:10px; color:{MUTED}; font-size:15px; font-weight:600 }}
 .kpi-dot {{ width:14px; height:14px; border-radius:4px;
            background: linear-gradient(135deg, {MAGENTA}, {BLUE}); flex:none }}
-.kpi-value {{ font-size: 40px; font-weight: 700; letter-spacing: -0.02em; margin-top: 18px; line-height: 1.05; color:{WHITE} }}
-.kpi-sub {{ font-size: 13px; color:{MUTED}; margin-top: 6px }}
-.greeting {{ display:flex; align-items:center; gap:14px; color:{WHITE}; font-size:22px; font-weight:300 }}
+.kpi-value {{ font-size: 42px; font-weight: 800; letter-spacing: -0.03em; margin-top: 16px; line-height: 1.05;
+             color:{WHITE} }}
+.kpi-sub {{ font-size: 14px; color:{MUTED}; margin-top: 8px }}
+.greeting {{ display:flex; align-items:center; gap:14px; color:{WHITE}; font-size:22px; font-weight:600 }}
 .avatar {{ width:52px; height:52px; border-radius:50%; display:grid; place-items:center;
-          background: linear-gradient(135deg, {MAGENTA}, {BLUE}); font-weight:600; font-size:20px }}
-.pill {{ display:inline-block; padding:6px 16px; border-radius:999px; font-weight:600;
+          background: linear-gradient(135deg, {MAGENTA}, {BLUE}); font-weight:700; font-size:20px }}
+
+/* pills and badges */
+.pill {{ display:inline-block; padding:6px 16px; border-radius:999px; font-weight:700;
         font-size:15px; color:#fff; letter-spacing:.04em }}
-.status {{ display:inline-flex; align-items:center; gap:8px; padding:6px 14px; border-radius:999px;
-          background:{CARD}; font-size:14px; color:{WHITE} }}
+.badge {{ display:inline-block; padding:4px 10px; border-radius:8px; font-size:11.5px; font-weight:800;
+         letter-spacing:.08em; text-transform:uppercase }}
+.status {{ display:inline-flex; align-items:center; gap:8px; padding:7px 14px; border-radius:999px;
+          background:{CARD}; font-size:14px; font-weight:600; color:{WHITE};
+          border: 1px solid rgba(255,255,255,0.06) }}
 .status i {{ width:9px; height:9px; border-radius:50%; display:inline-block }}
 
-/* streamlit widgets inside the dark theme */
-[data-testid="stForm"], [data-testid="stVerticalBlockBorderWrapper"] {{
-  background: {CARD}; border-radius: 18px !important; border: none !important; }}
-[data-testid="stMetric"] {{ background:{CARD}; border-radius:18px; padding:16px 20px; }}
-[data-testid="stDataFrame"] {{ border-radius: 14px; overflow: hidden; }}
+/* buttons */
 .stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] > button {{
-  border-radius: 12px; border: 1px solid rgba(255,255,255,0.12); }}
+  border-radius: 12px; border: 1px solid rgba(255,255,255,0.12); font-weight: 700; padding: .55rem 1.1rem; }}
 .stButton > button[kind="primary"], [data-testid="stFormSubmitButton"] > button[kind="primary"] {{
   background: linear-gradient(135deg, {MAGENTA}, #b04ef0); border: none; }}
 </style>
@@ -72,9 +105,35 @@ pio.templates["fraud"] = go.layout.Template(
 pio.templates.default = "fraud"
 
 
+def inject() -> None:
+    """Load the shared CSS. Call once in app.py so every page is styled."""
+    st.markdown(CSS, unsafe_allow_html=True)
+
+
 def setup(title: str, icon: str = "🛡️") -> None:
     st.set_page_config(page_title=f"{title} · Fraud Detection", page_icon=icon, layout="wide")
-    st.markdown(CSS, unsafe_allow_html=True)
+    inject()
+
+
+def section(title: str, icon: str = "▣", subtitle: str = "") -> None:
+    """Small section heading with an icon tile, e.g. ui.section("Model health", "📈")."""
+    st.markdown(f"<div class='section'><span class='ico'>{icon}</span>{title}</div>", unsafe_allow_html=True)
+    if subtitle:
+        st.markdown(f"<div class='section-sub'>{subtitle}</div>", unsafe_allow_html=True)
+
+
+def card(name: str):
+    """A styled block. Use:  with ui.card("score-form"): ...   (name must be unique on the page)."""
+    return st.container(key=f"card_{name}")
+
+
+BADGES = {"ok": ("#3ddc97", "rgba(61,220,151,0.14)"), "warn": ("#f5b84a", "rgba(245,184,74,0.14)"),
+          "bad": (MAGENTA, "rgba(227,82,200,0.14)"), "info": (BLUE, "rgba(85,168,245,0.14)")}
+
+
+def badge(text: str, kind: str = "info") -> str:
+    fg, bg = BADGES.get(kind, BADGES["info"])
+    return f"<span class='badge' style='color:{fg};background:{bg}'>{text}</span>"
 
 
 def header(title: str, subtitle: str = "", status: tuple[str, bool] | None = None) -> None:
