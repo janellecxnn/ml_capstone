@@ -7,7 +7,7 @@ it was flagged, in well under 300 ms.
 | | |
 |---|---|
 | 🖥️ Live dashboard | `https://<your-app>.streamlit.app` *(add after deploying, see [docs/deployment.md](docs/deployment.md))* |
-| ⚙️ Live API (Swagger docs) | `https://<your-api>.onrender.com/docs` |
+| ⚙️ Live API (Swagger docs) | https://fraud-detection-api-rnjk.onrender.com/docs (health: [/health](https://fraud-detection-api-rnjk.onrender.com/health); free plan, the first request after 15 idle minutes takes ~50 s) |
 | 📈 Uptime status | `https://stats.uptimerobot.com/<your-page>` |
 
 > ⚠️ Student project trained on **synthetic** data. Not financial advice and not a production fraud system.
@@ -64,6 +64,10 @@ cut-offs above in `ml/models/thresholds-sparkov.json`. The API rebuilds the note
 the dataset, that code reproduces the notebook's test results exactly (PR-AUC 0.973, 772 of 786 frauds caught).
 Because the API sees 30 days of history rather than the card's whole past, 99.5% of decisions are identical; the
 rest lean towards review (slightly more fraud caught, a few more reviews).
+
+**Live load test (13 Dec, Render free plan + MongoDB Atlas, both Singapore):** 200 transactions at 5 per second
+with 30 days of card history pre-loaded: **0 errors, 16 of 16 frauds caught**, server-side latency **p50 128 ms,
+p95 194 ms** (round trip p50 192 ms, p95 297 ms). Target: p95 under 300 ms.
 
 ### Alternative model: `lgbm-v2`
 

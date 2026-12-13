@@ -16,7 +16,7 @@ Suggested split: C opens and runs the demo, A presents the models, B presents th
 | 9 | From score to decision | `calibration.png`: scores are calibrated, so 0.4 ≈ 40% chance of fraud. Cost model: missed fraud = its amount (~$540 on average), false alarm = $5, so review from a 0.7% chance, block from 41%. Decision table: 99.5% of fraud caught, 1.7% flagged, 92% of blocks are fraud, $436k → $6.8k | A | 2:00 |
 | 10 | Why was it flagged? And is it fair to new customers? | `shap_importance.png` + one example transaction with its 3 reasons. The new-card quirk (see obstacles): training only on cards with history halved wrongful blocks of new cards | A | 1:30 |
 | 11 | **Live demo** | Simulator streaming → live feed → review queue (label 2) → monitoring → score a "late-night online splurge" → batch upload | C (B drives the simulator) | 4:00 |
-| 12 | Engineering for reliability and security | Degrades instead of crashing (DB down → score without history; model missing → fallback), circuit breaker, API key on scoring and transaction endpoints, 79 tests in CI, Docker image smoke-tested in CI, p95 latency (fill in the deployed load-test number) | B | 1:30 |
+| 12 | Engineering for reliability and security | Degrades instead of crashing (DB down → score without history; model missing → fallback), circuit breaker, API key on scoring and transaction endpoints, 84 tests in CI, Docker image smoke-tested in CI, deployed p95 latency 194 ms server-side (0 errors, 16/16 fraud caught in the live load test) | B | 1:30 |
 | 13 | Learning points | See below | All | 1:30 |
 | 14 | Obstacles | See below | All | 1:00 |
 | 15 | Business case | One page from `docs/business-plan.md`: SEA SME fintechs, free tier then $1.50 per 1,000 predictions, competitors, scaling | C | 1:30 |
