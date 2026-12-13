@@ -19,10 +19,27 @@ html, body, .stApp, .stMarkdown, button, input, textarea, select, label, p, li {
   font-family: 'Figtree', sans-serif !important;
 }}
 .stApp {{ background: {BG}; }}
+/* readable text even if Streamlit Cloud loads its light theme */
 .stApp, .stApp p, .stApp li, .stApp span, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4,
 .stMarkdown, [data-testid="stMetricValue"], [data-testid="stSidebarNav"] span {{ color: {WHITE} !important; }}
 .stApp a, .stApp a span {{ color: {BLUE} !important; }}
 [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {{ color: {MUTED} !important; }}
+/* dark widgets even if Streamlit Cloud loads its light theme */
+[data-baseweb="input"], [data-baseweb="base-input"], [data-baseweb="select"] > div, [data-baseweb="textarea"],
+[data-testid="stFileUploaderDropzone"] {{
+  background: #232636 !important; border-color: rgba(255,255,255,0.12) !important; }}
+.stApp input, .stApp textarea, [data-baseweb="select"] div {{
+  color: {WHITE} !important; -webkit-text-fill-color: {WHITE} !important; background: transparent !important; }}
+[data-testid="stNumberInputStepDown"], [data-testid="stNumberInputStepUp"] {{ background: #232636 !important; color: {WHITE} !important; }}
+[data-testid="stAlert"], [data-testid="stAlert"] > div, [data-testid="stAlertContainer"], .stApp [role="alert"] {{
+  background: rgba(85,168,245,0.14) !important; border-color: rgba(85,168,245,0.3) !important; }}
+[data-testid="stAlert"] *, [data-testid="stAlertContainer"] *, .stApp [role="alert"] * {{ color: {WHITE} !important; }}
+button[data-testid^="stBaseButton"]:not([kind="primary"]):not([kind="primaryFormSubmit"]) {{
+  background: {CARD} !important; color: {WHITE} !important; border: 1px solid rgba(255,255,255,0.14) !important; }}
+button[data-testid^="stBaseButton"] * {{ color: inherit !important; }}
+button[data-testid^="stBaseButton-segmented_controlActive"], button[data-testid^="stBaseButton-pillsActive"] {{
+  background: rgba(227,82,200,0.22) !important; border-color: {MAGENTA} !important; }}
+[data-baseweb="popover"] li, [data-baseweb="menu"] {{ background: #232636 !important; color: {WHITE} !important; }}
 .stApp, .stMarkdown p, .stMarkdown li {{ font-size: 16.5px; line-height: 1.6; font-weight: 400; }}
 [data-testid="stHeader"] {{ background: transparent; }}
 [data-testid="stSidebar"] {{ background: #232636; border-right: 1px solid rgba(255,255,255,0.05); }}
