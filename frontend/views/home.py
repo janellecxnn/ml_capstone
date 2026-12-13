@@ -36,7 +36,8 @@ st.markdown(
     "A LightGBM model trained on ~1M Sparkov transactions (time-based split) scores each transaction using "
     "its amount, time, category, distance to the merchant and the card's last 1 h / 24 h / 30 days of "
     "activity. On unseen months it reaches **PR-AUC 0.97** (logistic regression baseline: 0.38) and catches "
-    "**99% of fraud** while flagging about 1% of transactions."
+    "**99.5% of fraud** while flagging under 2% of transactions. Scores are calibrated: 0.4 means about a "
+    "40% chance of fraud."
 )
 st.caption(f"API: [{api_url()}/docs]({api_url()}/docs) · Student project for the NUS Fintech Society ML/AI "
            "capstone. Trained on synthetic data. Not financial advice, and not a production fraud system.")

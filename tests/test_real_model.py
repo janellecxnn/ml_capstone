@@ -11,10 +11,11 @@ from api.main import create_app
 from api.model import DummyModel, RealModel, load_model, load_thresholds
 from api.repository import MemoryRepository
 from features.build import FEATURE_COLUMNS, build_features
+from features.scoring import calibrate
 from tests.conftest import TX
 
-MODEL = Path("ml/models/lgbm-v1.joblib")
-needs_model = pytest.mark.skipif(not MODEL.exists(), reason="ml/models/lgbm-v1.joblib not present")
+MODEL = Path("ml/models/lgbm-v2.joblib")
+needs_model = pytest.mark.skipif(not MODEL.exists(), reason="ml/models/lgbm-v2.joblib not present")
 
 
 @pytest.fixture(scope="module")
@@ -24,7 +25,7 @@ def model():
 
 @needs_model
 def test_real_model_loads(model):
-    assert isinstance(model, RealModel) and model.is_real and model.version == "lgbm-v1"
+    assert isinstance(model, RealModel) and model.is_real and model.version == "lgbm-v2"
 
 
 @needs_model
@@ -41,7 +42,8 @@ def test_api_score_matches_offline_score(model):
     """Parity: what the API returns equals the model applied to features built offline."""
     rows = [{**TX, "trans_id": f"p{i}", "amount": 20.0 + i, "trans_time": f"2026-12-0{i + 1}T12:00:00"}
             for i in range(5)] + [{**TX, "trans_id": "p-last", "amount": 950.0, "merchant": "new"}]
-    offline = model.model.predict_proba(build_features(pd.DataFrame(rows))[FEATURE_COLUMNS])[:, 1][-1]
+    raw = model.model.predict_proba(build_features(pd.DataFrame(rows))[FEATURE_COLUMNS])[:, 1][-1]
+    offline = float(calibrate([raw], model.calibration)[0])
 
     app = create_app(repo=MemoryRepository(), model=model, thresholds=load_thresholds("ml/models/thresholds.json"))
     with TestClient(app) as client:
@@ -50,7 +52,12 @@ def test_api_score_matches_offline_score(model):
         online = client.post("/predict", json=rows[-1]).json()
         assert client.get("/health").json()["model"] == "real"
     assert online["score"] == pytest.approx(offline, abs=1e-4)
-    assert online["model_version"] == "lgbm-v1"
+    assert online["model_version"] == "lgbm-v2"
+
+
+@needs_model
+def test_scores_are_calibrated(model):
+    assert model.calibration and model.calibration["method"] == "platt" and model.calibration["a"] > 0
 
 
 @needs_model

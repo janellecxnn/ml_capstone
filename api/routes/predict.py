@@ -2,15 +2,15 @@ import io
 from typing import Annotated
 
 import pandas as pd
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
-from api.deps import ScorerDep
+from api.deps import ScorerDep, require_api_key
 from api.schemas import Prediction, Transaction
 from features.load import CONTRACT_COLUMNS, from_sparkov, is_sparkov
 
-router = APIRouter(tags=["predict"])
+router = APIRouter(tags=["predict"], dependencies=[Depends(require_api_key)])
 MAX_BATCH_ROWS = 10_000
 MAX_BATCH_BYTES = 20 * 1024 * 1024
 

@@ -16,13 +16,18 @@ doesn't log predictions. After a failure it skips the database for 30 s (circuit
   local `.env`. Hosting providers handle `mongodb+srv://` fine.
 
 **`/health` says `"model": "dummy"`, status `degraded`**
-`ml/models/lgbm-v1.joblib` is missing or can't be loaded, so a placeholder rule is scoring. The log line at
+`ml/models/lgbm-v2.joblib` is missing or can't be loaded, so a placeholder rule is scoring. The log line at
 startup says which.
 - File missing: it's committed to git (the only `*.joblib` that is). Check that `git pull` worked and the
   Docker image copies `ml/models/`. Or retrain: `python -m ml.train`.
 - `could not load ... InconsistentVersionWarning` / unpickling errors: the installed scikit-learn / LightGBM
   versions differ from the ones the model was saved with. `pip install -r requirements.txt` (versions are pinned).
 - `Model was trained on different features`: `features/build.py` changed after training. Retrain.
+
+**`401` "Missing or wrong API key"**
+The server has `API_KEY` set. Send the same value in the `X-API-Key` header: dashboard → `API_KEY` in Streamlit
+secrets; simulator → `--api-key` or `API_KEY` in `.env`; Swagger → **Authorize**. Check for stray spaces or quotes
+when copying it. `/health` and `/metrics` never need the key, so they still work.
 
 **`422 Unprocessable Entity`**
 Your input broke a rule. `detail[].loc` names the field, `detail[].msg` says why. Common causes:
@@ -52,10 +57,13 @@ pinging `/health` keeps it awake. Before a demo, open `/health` a minute ahead.
 - `API unreachable`: check `--url` and that `/health` responds. On Render, wait for the cold start.
 - `--seed-db needs DATABASE_URL`: seeding writes straight to MongoDB, so it needs the same `DATABASE_URL` as
   the deployed API in your local `.env`.
-- High PSI on `/metrics` during a replay is expected: the replay over-samples fraud on purpose.
+- High PSI on `/metrics` during a replay is expected: the replay over-samples fraud on purpose. Use
+  `--fraud-boost 0` for ordinary traffic.
+- `401: the API wants an API key`: pass `--api-key <key>` or put `API_KEY=<key>` in `.env`.
 
 ## The dashboard
 
+- "The API rejected the API key": set `API_KEY` in the dashboard's secrets to the API's `API_KEY`.
 - "API not reachable": set `API_URL` (environment variable, or Streamlit Cloud → *Settings → Secrets*:
   `API_URL = "https://..."`) and check `/health`.
 - Live feed / review queue empty: they show logged predictions. Start the simulator or score something.

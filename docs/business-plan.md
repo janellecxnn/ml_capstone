@@ -17,8 +17,9 @@ A fraud-scoring API with an analyst dashboard:
 - **Monitoring**: latency, flag rate and score drift, so the client knows when the model needs retraining.
 - **Tunable thresholds** based on the client's own costs (value of a missed fraud vs cost of a review).
 
-Proof point: on unseen test months the model catches **99% of fraud while flagging 1.3% of transactions**, and
-cuts fraud cost by **98.7%** compared with no screening (synthetic data, see the README).
+Proof point: on unseen test months the model catches **99.5% of fraud while flagging 1.7% of transactions**, and
+cuts fraud cost by **98.4%** compared with no screening (synthetic data, see the README). Scores are calibrated
+probabilities, so a client can set thresholds from its own costs.
 
 ## Target customers
 
@@ -64,5 +65,7 @@ small share of fraud that its rules miss today, that pays for itself.
 - **Synthetic training data**: the real model must be retrained on each client's data. The review queue and
   label endpoint are built for that.
 - **Data privacy (PDPA)**: process only the fields needed, mask card numbers, and offer in-region hosting.
+- **Access control**: the demo uses one shared API key. A product needs per-client keys, rate limits and audit
+  logs.
 - **Trust**: start in "shadow mode" (scores logged but not acted on) so clients can compare with their rules
   before switching on blocking.

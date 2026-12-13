@@ -1,5 +1,6 @@
 # Render Blueprint: Render dashboard -> New -> Blueprint -> pick this repo.
-# Then set DATABASE_URL (the mongodb+srv:// Atlas string) in the service's Environment tab.
+# Then set DATABASE_URL (the mongodb+srv:// Atlas string) in the service's Environment tab, and copy the
+# generated API_KEY into the dashboard's Streamlit secrets.
 services:
   - type: web
     name: fraud-detection-api
@@ -12,3 +13,5 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: API_KEY          # required in the X-API-Key header for /predict and /transactions
+        generateValue: true

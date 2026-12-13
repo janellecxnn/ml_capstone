@@ -70,3 +70,21 @@ def test_pages_show_clear_error_when_api_is_down(monkeypatch):
         at = run(page)
         assert not at.exception
         assert any("not reachable" in e.value for e in at.error)
+
+
+def test_dashboard_sends_the_api_key(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api.main import create_app
+    from api.model import DummyModel, Thresholds
+    from api.repository import MemoryRepository
+
+    app = create_app(repo=MemoryRepository(), model=DummyModel(), thresholds=Thresholds(), api_key="k-123")
+    with TestClient(app) as secured:
+        monkeypatch.setattr(api_client, "_session", lambda: _Forward(secured))
+        monkeypatch.setenv("API_KEY", "wrong")
+        at = run("live_feed")
+        assert any("API key" in e.value for e in at.error)
+        monkeypatch.setenv("API_KEY", "k-123")
+        at = run("live_feed")
+        assert not at.exception and not at.error
