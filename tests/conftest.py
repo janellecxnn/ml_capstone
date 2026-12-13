@@ -27,7 +27,8 @@ class DownRepository(Repository):
 
 
 def make_client(repo):
-    return TestClient(create_app(repo=repo, model=DummyModel(), thresholds=Thresholds(review=0.5, block=0.8)))
+    return TestClient(create_app(repo=repo, model=DummyModel(), thresholds=Thresholds(review=0.5, block=0.8),
+                                 api_key=""))
 
 
 @pytest.fixture

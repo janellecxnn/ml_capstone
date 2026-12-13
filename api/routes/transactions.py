@@ -1,12 +1,12 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.deps import RepoDep
+from api.deps import RepoDep, require_api_key
 from api.schemas import LabelUpdate, TransactionRecord
 
-router = APIRouter(tags=["transactions"])
+router = APIRouter(tags=["transactions"], dependencies=[Depends(require_api_key)])
 DECISIONS = {"approve", "review", "block"}
 
 

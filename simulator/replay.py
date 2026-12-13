@@ -97,8 +97,10 @@ def to_payload(row: dict) -> dict:
     return payload
 
 
-def stream(rows: pd.DataFrame, url: str, rate: float) -> None:
+def stream(rows: pd.DataFrame, url: str, rate: float, api_key: str | None = None) -> None:
     session = requests.Session()
+    if api_key:
+        session.headers["X-API-Key"] = api_key
     counts, caught, frauds, latencies = Counter(), 0, 0, []
     interval = 1.0 / rate
     print(f"Streaming {len(rows):,} transactions to {url}/predict at {rate}/s. Ctrl+C to stop.\n")
@@ -118,6 +120,8 @@ def stream(rows: pd.DataFrame, url: str, rate: float) -> None:
                     time.sleep(2 * (attempt + 1))
             else:
                 sys.exit("API unreachable. Is it running? (check /health)")
+            if r.status_code == 401:
+                sys.exit("401: the API wants an API key. Pass --api-key or set API_KEY in .env.")
             if r.status_code != 200:
                 print(f"  ! HTTP {r.status_code}: {r.text[:200]}")
                 continue
@@ -141,6 +145,7 @@ def stream(rows: pd.DataFrame, url: str, rate: float) -> None:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default=os.getenv("API_URL", "http://localhost:8000"))
+    ap.add_argument("--api-key", default=None, help="X-API-Key for a protected API (default: API_KEY from .env)")
     ap.add_argument("--rate", type=float, default=3.0, help="transactions per second (default 3)")
     ap.add_argument("--customers", type=int, default=40, help="how many cards to replay (default 40)")
     ap.add_argument("--fraud-boost", type=float, default=0.5,
@@ -171,7 +176,10 @@ def main(argv=None) -> None:
     if args.seed_db:
         print(f"Seeding {len(history):,} history rows into MongoDB...")
         print(f"  inserted {seed_database(history):,}")
-    stream(rows, args.url.rstrip("/"), args.rate)
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    stream(rows, args.url.rstrip("/"), args.rate, args.api_key or os.getenv("API_KEY"))
 
 
 if __name__ == "__main__":

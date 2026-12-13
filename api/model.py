@@ -7,7 +7,7 @@ Every model the API can use has the same shape:
     score(tx: dict, history: list[dict]) -> (score in [0, 1], top reasons)
     score_frame(df) -> (scores, reasons per row)       for /predict/batch
 
-RealModel is A's LightGBM (ml/models/lgbm-v1.joblib) with SHAP reasons. DummyModel is a
+RealModel is A's LightGBM (ml/models/lgbm-v2.joblib) with SHAP reasons. DummyModel is a
 hand-written rule used when that file is missing, so the API never fails to start.
 """
 import json
@@ -21,6 +21,7 @@ import pandas as pd
 
 from api.schemas import Reason
 from features.build import FEATURE_COLUMNS, build_features
+from features.scoring import calibrate
 
 log = logging.getLogger(__name__)
 
@@ -95,15 +96,17 @@ def load_thresholds(path: str) -> Thresholds:
 
 class RealModel:
     """A's LightGBM model. Features come from the shared features.build_features(), so the API
-    computes exactly what training computed. Reasons are SHAP values: LightGBM's pred_contrib
-    is TreeSHAP (the same numbers shap.TreeExplainer gives), in log-odds units."""
+    computes exactly what training computed. Scores are calibrated probabilities (Platt scaling from
+    thresholds.json). Reasons are SHAP values: LightGBM's pred_contrib is TreeSHAP (the same numbers
+    shap.TreeExplainer gives), in the model's raw log-odds units."""
 
     is_real = True
     fallback_reason = None
 
-    def __init__(self, model, version: str):
+    def __init__(self, model, version: str, calibration: dict | None = None):
         self.model = model
         self.version = version
+        self.calibration = calibration
         expected = list(getattr(model, "feature_name_", FEATURE_COLUMNS))
         if expected != FEATURE_COLUMNS:
             raise ValueError("Model was trained on different features than features/build.py builds. "
@@ -111,7 +114,7 @@ class RealModel:
 
     def _predict(self, feats: pd.DataFrame) -> tuple[np.ndarray, list[list[Reason]]]:
         feats = feats[FEATURE_COLUMNS]
-        scores = self.model.predict_proba(feats)[:, 1]
+        scores = calibrate(self.model.predict_proba(feats)[:, 1], self.calibration)
         contrib = self.model.predict(feats, pred_contrib=True)[:, :-1]  # last column is the bias
         reasons = []
         for row in contrib:
@@ -139,8 +142,8 @@ def load_model(settings):
     try:
         import joblib
 
-        version = _model_version(settings.thresholds_path, default=path.stem)
-        model = RealModel(joblib.load(path), version)
+        meta = _read_json(settings.thresholds_path)
+        model = RealModel(joblib.load(path), meta.get("model_version", path.stem), meta.get("calibration"))
     except Exception as e:  # corrupt file, version mismatch, wrong features...
         log.exception("Could not load model %s: using DummyModel", path)
         return DummyModel(fallback_reason=f"could not load {path}: {e}")
@@ -148,11 +151,12 @@ def load_model(settings):
     return model
 
 
-def _model_version(thresholds_path: str, default: str) -> str:
+def _read_json(path: str) -> dict:
     try:
-        return json.loads(Path(thresholds_path).read_text())["model_version"]
-    except (OSError, ValueError, KeyError):
-        return default
+        data = json.loads(Path(path).read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def load_reference_scores(path: str) -> list[float]:

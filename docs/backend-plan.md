@@ -177,6 +177,7 @@ Notes from Phase 1:
 - [x] Thresholds and `model_version` read from `thresholds.json`
 - [x] Parity test: the API's score for a test row equals A's offline score for the same row (catches feature skew)
 - [x] Bump the API version (1.0.0); `/health` shows `lgbm-v1`
+- [x] 8 Dec: model `lgbm-v2` (calibrated scores, trained only on cards with history); optional `API_KEY` → `X-API-Key` required on `/predict*` and `/transactions*`
 
 ### Phase 4: Hardening (11 Dec) → `fix/error-handling`
 - [x] Global exception handler → `{"error": "...", "detail": "..."}` with the right status codes, never a stack trace
@@ -197,7 +198,7 @@ Notes from Phase 1:
 ## 5. Definition of done
 
 - [ ] The deployed `/predict` returns real scores with reasons, **p95 < 300 ms**
-- [x] All tests pass (52 locally; no DB or secrets needed, thanks to `MemoryRepository`)
+- [x] All tests pass (79 locally; no DB or secrets needed, thanks to `MemoryRepository`)
 - [x] Bad input returns a clear 422 JSON error, never a 500 or a crash
 - [x] Every prediction is logged and analysts can label it via PATCH
 
