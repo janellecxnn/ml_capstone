@@ -16,12 +16,14 @@ doesn't log predictions. After a failure it skips the database for 30 s (circuit
   local `.env`. Hosting providers handle `mongodb+srv://` fine.
 
 **`/health` says `"model": "dummy"`, status `degraded`**
-`ml/models/lgbm-v2.joblib` is missing or can't be loaded, so a placeholder rule is scoring. The log line at
+`ml/models/fraud_model_sparkov.pkl` (or the file `MODEL_PATH` names) is missing or can't be loaded, so a placeholder rule is scoring. The log line at
 startup says which.
-- File missing: it's committed to git (the only `*.joblib` that is). Check that `git pull` worked and the
-  Docker image copies `ml/models/`. Or retrain: `python -m ml.train`.
+- File missing: it's committed to git. Check that `git pull` worked and that the Dockerfile's `COPY ml/models/...`
+  line lists it. Or re-run `ml/notebooks/fraud_pipeline.ipynb` (for `lgbm-v2`: `python -m ml.train`).
 - `could not load ... InconsistentVersionWarning` / unpickling errors: the installed scikit-learn / LightGBM
   versions differ from the ones the model was saved with. `pip install -r requirements.txt` (versions are pinned).
+  The notebook's `.pkl` was saved with scikit-learn 1.7.2; `api/model.py` (`_upgrade_sklearn_pickle`) adapts it to
+  1.9, and `tests/test_notebook_model.py` checks its scores. If you re-save it with 1.9, nothing else changes.
 - `Model was trained on different features`: `features/build.py` changed after training. Retrain.
 
 **`401` "Missing or wrong API key"**

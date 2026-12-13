@@ -15,7 +15,7 @@ it was flagged, in well under 300 ms.
 ## Results
 
 The model comparison is in the notebook
-[`ml/notebooks/fraud_detection_pipeline_sparkov.ipynb`](ml/notebooks/fraud_detection_pipeline_sparkov.ipynb).
+[`ml/notebooks/fraud_pipeline.ipynb`](ml/notebooks/fraud_pipeline.ipynb).
 Models are trained on 11 months, tuned and given their cut-offs on the next month, and tested on the
 **following 2½ months, which they never saw**:
 
@@ -58,15 +58,23 @@ At the chosen cut-offs on the test months (tuned LightGBM):
 Why PR-AUC and not accuracy: only 0.6% of transactions are fraud, so a model that approves everything is
 99.4% "accurate". PR-AUC measures how well the model ranks fraud above legitimate transactions.
 
-### Deployed API model
+**This is the model the API serves:** `ml/models/fraud_model_sparkov.pkl` (version `lgbm-sparkov-nb`), with the
+cut-offs above in `ml/models/thresholds-sparkov.json`. The API rebuilds the notebook's features
+(`notebook_features()` in `api/model.py`) from the card's last 30 days in MongoDB and adds SHAP reasons. Run over
+the dataset, that code reproduces the notebook's test results exactly (PR-AUC 0.973, 772 of 786 frauds caught).
+Because the API sees 30 days of history rather than the card's whole past, 99.5% of decisions are identical; the
+rest lean towards review (slightly more fraud caught, a few more reviews).
 
-The API serves `ml/models/lgbm-v2.joblib`, trained by `ml/train.py` with the shared `features/` code (rolling
-1 h / 24 h / 30-day card features) and with SHAP reasons. Its thresholds are in `ml/models/thresholds.json`.
+### Alternative model: `lgbm-v2`
+
+The API can also serve `ml/models/lgbm-v2.joblib` (set `MODEL_PATH=ml/models/lgbm-v2.joblib` and
+`THRESHOLDS_PATH=ml/models/thresholds.json`), trained by `ml/train.py` with the shared `features/` code (rolling
+1 h / 24 h / 30-day card features) and with SHAP reasons.
 Same split idea, test months 126,621 transactions with 809 frauds:
 
 | Model | PR-AUC | ROC-AUC | Recall @ precision ≥ 0.8 |
 |---|---|---|---|
-| **LightGBM** (deployed, `lgbm-v2`) | **0.970** | 0.9997 | 0.949 |
+| **LightGBM** (`lgbm-v2`) | **0.970** | 0.9997 | 0.949 |
 | Random forest | 0.962 | 0.9995 | 0.943 |
 | Logistic regression (baseline) | 0.380 | 0.9842 | 0.000 |
 | Isolation forest (unsupervised) | 0.298 | 0.9472 | 0.001 |
@@ -105,20 +113,20 @@ flowchart LR
     subgraph API["FastAPI (api/) on Render"]
         direction TB
         R[routes] --> S["Scorer<br/>api/service.py"]
-        S --> F["build_features()<br/>features/build.py"]
-        F --> M["LightGBM + SHAP<br/>ml/models/lgbm-v2.joblib"]
+        S --> F["notebook_features()<br/>api/model.py"]
+        F --> M["LightGBM pipeline + SHAP<br/>ml/models/fraud_model_sparkov.pkl"]
         S --> MET["metrics<br/>latency · flag rate · PSI"]
     end
     S <-->|"card history (30 days)<br/>+ prediction log"| DB[("MongoDB Atlas")]
-    TRAIN["ml/train.py"] -->|same features/ code| F
+    TRAIN["ml/notebooks/fraud_pipeline.ipynb"] -->|same feature definitions| F
     TRAIN --> M
 ```
 
 1. A transaction arrives at `POST /predict`.
-2. The API fetches that card's last 30 days from MongoDB and calls `features.build_features()`, **the same
-   function used in training**, so there is no training/serving skew (a parity test checks this).
-3. LightGBM gives the score (calibrated into a probability), and SHAP gives the top three reasons. Thresholds
-   from `ml/models/thresholds.json` turn the score into a decision.
+2. The API fetches that card's last 30 days from MongoDB and builds **the notebook's features** from them
+   (`notebook_features()`, checked against the notebook's own results by a parity test).
+3. The notebook's pipeline (median fill, scaling, LightGBM) gives the score, and SHAP gives the top three
+   reasons. The cut-offs in `ml/models/thresholds-sparkov.json` turn the score into a decision.
 4. The prediction is logged, which also makes it history for the card's next transaction. Analysts label
    flagged rows in the review queue.
 5. If the database is down, the API still scores (without history) and `/health` reports `degraded`. If the
@@ -129,8 +137,8 @@ flowchart LR
 ```
 features/     load.py (Sparkov → contract columns), build.py (feature engineering, shared), scoring.py (calibration)
 ml/           eda.py, train.py, evaluate.py, common.py · data/ · models/ · figures/ · reports/
-ml/notebooks/ fraud_detection_pipeline_sparkov.ipynb (model comparison, tuning and pickle) · 01_eda_and_model_comparison.ipynb
-ml/models/    lgbm-v2.joblib + thresholds.json (deployed) · fraud_model_sparkov.pkl (from the notebook)
+ml/notebooks/ fraud_pipeline.ipynb (model comparison, tuning and pickle) · 01_eda_and_model_comparison.ipynb
+ml/models/    fraud_model_sparkov.pkl + thresholds-sparkov.json (from the notebook, served) · lgbm-v2.joblib + thresholds.json
 api/          FastAPI app: schemas, routes, scoring service, model, repository (Mongo/in-memory), metrics
 frontend/     Streamlit dashboard: app.py + views/ (score, live feed, review queue, monitoring, batch)
 simulator/    replay.py streams test transactions to the API; sample_batch.csv
@@ -192,7 +200,7 @@ uses the Kaggle files instead whenever they are in `ml/data/`.
 
 ### Model notebook
 
-`ml/notebooks/fraud_detection_pipeline_sparkov.ipynb` runs the whole modelling pipeline in seven steps:
+`ml/notebooks/fraud_pipeline.ipynb` runs the whole modelling pipeline in seven steps:
 loading and cleaning, EDA, train/validation/test split by time, preprocessing, training four models,
 evaluation with confusion matrices, and tuning with a pickle. It needs `fraudTrain.csv` in `ml/data/` and uses
 only `pandas`, `numpy`, `matplotlib`, `scikit-learn` and `lightgbm`. If any is missing from
@@ -239,13 +247,13 @@ only `pandas`, `numpy`, `matplotlib`, `scikit-learn` and `lightgbm`. If any is m
 - **Thresholds** (cost model on the validation month, on calibrated scores): a missed fraud costs its amount, a
   false alarm costs $5 of analyst time. The review threshold minimises that cost; the block threshold is the
   lowest score at which ≥ 90% of blocked transactions are fraud. The notebook's tuned model gives review 0.02
-  and block 0.58; the deployed model's are in `ml/models/thresholds.json`.
+  and block 0.58 (served, `ml/models/thresholds-sparkov.json`); `lgbm-v2`'s are in `ml/models/thresholds.json`.
 - **Explanations:** SHAP (TreeSHAP) values per prediction, top three by absolute impact. Globally, the amount,
   30-day count, 24-hour mean amount, hour and category matter most. The notebook shows LightGBM's built-in
   importance instead.
 - **Monitoring:** PSI of recent scores against validation scores flags drift.
 - Full walk-throughs:
-  [ml/notebooks/fraud_detection_pipeline_sparkov.ipynb](ml/notebooks/fraud_detection_pipeline_sparkov.ipynb)
+  [ml/notebooks/fraud_pipeline.ipynb](ml/notebooks/fraud_pipeline.ipynb)
   and [ml/notebooks/01_eda_and_model_comparison.ipynb](ml/notebooks/01_eda_and_model_comparison.ipynb).
 
 <p>

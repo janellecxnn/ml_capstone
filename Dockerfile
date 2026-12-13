@@ -12,7 +12,8 @@ RUN pip install -r requirements-api.txt
 
 COPY api/ api/
 COPY features/ features/
-COPY ml/models/lgbm-v2.joblib ml/models/thresholds.json ml/models/
+COPY ml/models/fraud_model_sparkov.pkl ml/models/thresholds-sparkov.json \
+     ml/models/lgbm-v2.joblib ml/models/thresholds.json ml/models/
 
 RUN useradd --create-home appuser
 USER appuser

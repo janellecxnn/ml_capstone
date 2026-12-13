@@ -178,6 +178,7 @@ Notes from Phase 1:
 - [x] Parity test: the API's score for a test row equals A's offline score for the same row (catches feature skew)
 - [x] Bump the API version (1.0.0); `/health` shows `lgbm-v1`
 - [x] 8 Dec: model `lgbm-v2` (calibrated scores, trained only on cards with history); optional `API_KEY` → `X-API-Key` required on `/predict*` and `/transactions*`
+- [x] 13 Dec: the API serves the notebook's pipeline (`ml/notebooks/fraud_pipeline.ipynb` → `fraud_model_sparkov.pkl`, version `lgbm-sparkov-nb`, review 0.02 / block 0.58 in `thresholds-sparkov.json`). `NotebookModel` + `notebook_features()` in `api/model.py`; run over the dataset they reproduce the notebook's test results exactly (PR-AUC 0.973, 772/786 caught). The pickle was saved with scikit-learn 1.7.2 and is adapted to 1.9 on load. With 30 days of history instead of the full past, 99.5% of test-month decisions are unchanged. `lgbm-v2` still works via `MODEL_PATH` / `THRESHOLDS_PATH`
 
 ### Phase 4: Hardening (11 Dec) → `fix/error-handling`
 - [x] Global exception handler → `{"error": "...", "detail": "..."}` with the right status codes, never a stack trace

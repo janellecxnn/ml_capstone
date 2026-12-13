@@ -20,7 +20,7 @@ needs_model = pytest.mark.skipif(not MODEL.exists(), reason="ml/models/lgbm-v2.j
 
 @pytest.fixture(scope="module")
 def model():
-    return load_model(get_settings())
+    return load_model(replace(get_settings(), model_path=str(MODEL), thresholds_path="ml/models/thresholds.json"))
 
 
 @needs_model

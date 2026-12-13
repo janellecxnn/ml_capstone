@@ -58,24 +58,24 @@ Response:
 ```json
 {
   "trans_id": "abc123",
-  "score": 0.4186,
+  "score": 0.9483,
   "decision": "block",
   "top_reasons": [
-    {"feature": "amount", "impact": 8.3682},
-    {"feature": "txn_count_30d", "impact": 1.7205},
-    {"feature": "hour", "impact": 1.302}
+    {"feature": "amount", "impact": 10.7045},
+    {"feature": "hour", "impact": 1.9013},
+    {"feature": "cat_shopping_net", "impact": -0.9039}
   ],
-  "model_version": "lgbm-v2"
+  "model_version": "lgbm-sparkov-nb"
 }
 ```
 
-- `score`: calibrated probability that the transaction is fraud, 0–1 (0.42 ≈ a 42% chance).
+- `score`: the model's fraud score, 0–1 (the notebook pipeline's raw probability; higher = more likely fraud).
 - `decision`: `block` if score ≥ the block threshold, `review` if ≥ the review threshold, else `approve`.
-  Thresholds come from `ml/models/thresholds.json` (currently review ≥ 0.0067, block ≥ 0.4148) and are shown by
-  `/metrics`. Review starts low on purpose: an average fraud costs ~$540 and a review $5, so even a 0.7% chance is
-  worth a look.
+  Thresholds come from `ml/models/thresholds-sparkov.json` (currently review ≥ 0.02, block ≥ 0.58, chosen in
+  `ml/notebooks/fraud_pipeline.ipynb`) and are shown by `/metrics`. Review starts low on purpose: an average fraud
+  costs ~$540 and a review $5, so even a small chance is worth a look.
 - `top_reasons`: the 3 features with the largest SHAP values for this transaction. Positive `impact` pushes
-  towards fraud, negative towards legitimate (units: the model's raw log-odds, before calibration). Feature names are listed in the README.
+  towards fraud, negative towards legitimate (units: the model's log-odds). Feature names are listed in the README.
 - The API looks up the card's last 30 days of transactions in the database to compute the time-window features,
   then stores this transaction (so it becomes history for the next one).
 - Sending the same `trans_id` again returns the stored answer and is not logged twice.
@@ -115,7 +115,7 @@ curl http://localhost:8000/health
 ```
 
 ```json
-{"status": "ok", "model_version": "lgbm-v2", "model": "real", "db": "ok", "uptime_s": 5321, "issues": []}
+{"status": "ok", "model_version": "lgbm-sparkov-nb", "model": "real", "db": "ok", "uptime_s": 5321, "issues": []}
 ```
 
 `status` is `degraded` (still HTTP 200, still scoring) when the database is unreachable (`db: "down"`) or the
@@ -135,7 +135,7 @@ curl http://localhost:8000/metrics
   "psi": 0.08, "psi_window": 400,
   "requests_per_min": [{"minute": "2026-12-07T13:12:00Z", "requests": 120, "flag_rate": 0.17,
                         "avg_latency_ms": 39.1, "psi": 0.11}],
-  "model_version": "lgbm-v2", "thresholds": {"review": 0.0067, "block": 0.4148}
+  "model_version": "lgbm-sparkov-nb", "thresholds": {"review": 0.02, "block": 0.58}
 }
 ```
 
