@@ -60,7 +60,7 @@ Why PR-AUC and not accuracy: only 0.6% of transactions are fraud, so a model tha
 
 ### Deployed API model
 
-The API serves `ml/models/lgbm-v1.joblib`, trained by `ml/train.py` with the shared `features/` code (rolling
+The API serves `ml/models/lgbm-v2.joblib`, trained by `ml/train.py` with the shared `features/` code (rolling
 1 h / 24 h / 30-day card features) and with SHAP reasons. Its thresholds are in `ml/models/thresholds.json`.
 Same split idea, test months 126,621 transactions with 809 frauds:
 
