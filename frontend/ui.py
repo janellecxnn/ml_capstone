@@ -19,6 +19,10 @@ html, body, .stApp, .stMarkdown, button, input, textarea, select, label, p, li {
   font-family: 'Figtree', sans-serif !important;
 }}
 .stApp {{ background: {BG}; }}
+.stApp, .stApp p, .stApp li, .stApp span, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4,
+.stMarkdown, [data-testid="stMetricValue"], [data-testid="stSidebarNav"] span {{ color: {WHITE} !important; }}
+.stApp a, .stApp a span {{ color: {BLUE} !important; }}
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {{ color: {MUTED} !important; }}
 .stApp, .stMarkdown p, .stMarkdown li {{ font-size: 16.5px; line-height: 1.6; font-weight: 400; }}
 [data-testid="stHeader"] {{ background: transparent; }}
 [data-testid="stSidebar"] {{ background: #232636; border-right: 1px solid rgba(255,255,255,0.05); }}
