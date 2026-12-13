@@ -62,6 +62,10 @@ python -m simulator.replay --url https://<service>.onrender.com --rate 5 --limit
 The summary line prints round-trip p50/p95. Then `GET /metrics` gives server-side p50/p95. Target: p95 under
 300 ms. Record both numbers for the slides.
 
+Result on 13 Dec (`https://fraud-detection-api-rnjk.onrender.com`, with `--seed-db`): 0 errors, 16/16 fraud
+flagged, server p50 128 ms / p95 194 ms, round trip p50 192 ms / p95 297 ms. Each run's rows end in its run id
+(`-<run_id>`), so they can be deleted afterwards with `{"trans_id": {"$regex": "-<run_id>$"}}`.
+
 ## 7. Before the demo
 
 - [ ] Day before: `python -m simulator.replay --url <api> --seed-db --limit 50` to check the end-to-end path

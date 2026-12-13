@@ -1,6 +1,6 @@
 # Backend Plan (Role B)
 
-Owner: B · Last updated: 7 Dec 2026 (Phases 2–4 done, except the deployed load test)
+Owner: B · Last updated: 13 Dec 2026 (Phases 0–4 done, deployed load test passed)
 
 The backend covers everything from a transaction arriving to a score going out. The model belongs to A and the UI belongs to C.
 The backend's job is to take A's model and C's UI and make them work together reliably and quickly.
@@ -187,7 +187,7 @@ Notes from Phase 1:
 - [ ] Per-request time budget: if the DB history read takes longer than ~150 ms, score without history (not done: the circuit breaker below covers outages; revisit if Atlas latency is a problem)
 - [x] Circuit breaker: once the DB has failed, skip it for ~30 s. Measured in Phase 1: with the DB down, `/predict` waits out the timeout 3 times (get, history, insert) ≈ 3 × `DB_TIMEOUT_MS`
 - [x] CORS enabled (in case C's UI calls the API from a browser)
-- [ ] Load test: 200 requests at 5/s against the deployed URL; confirm **p95 < 300 ms**; record the numbers for the slides
+- [x] Load test: 200 requests at 5/s against the deployed URL; confirm **p95 < 300 ms**; record the numbers for the slides. 13 Dec, https://fraud-detection-api-rnjk.onrender.com: 0 errors, 16/16 fraud flagged, server p50 128 ms / p95 194 ms, round trip p50 192 / p95 297 ms. Test rows deleted afterwards
 
 ### Phase 5: Freeze and docs (12–13 Dec)
 - [ ] 12 Dec: bug fixes only
@@ -198,8 +198,8 @@ Notes from Phase 1:
 
 ## 5. Definition of done
 
-- [ ] The deployed `/predict` returns real scores with reasons, **p95 < 300 ms**
-- [x] All tests pass (79 locally; no DB or secrets needed, thanks to `MemoryRepository`)
+- [x] The deployed `/predict` returns real scores with reasons, **p95 < 300 ms** (194 ms server-side)
+- [x] All tests pass (84 locally; no DB or secrets needed, thanks to `MemoryRepository`)
 - [x] Bad input returns a clear 422 JSON error, never a 500 or a crash
 - [x] Every prediction is logged and analysts can label it via PATCH
 
